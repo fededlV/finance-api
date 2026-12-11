@@ -1,25 +1,6 @@
 {
   "schemaVersion": 1,
   "updatedAt": "2026-12-11",
-  "note": "Baseline production high/critical GHSAs tracked for P0.4 deps-security-update. CI fails on any unlisted or expired entry.",
-  "advisories": [
-    {
-      "id": "GHSA-88fw-hqm2-52qc",
-      "package": "hono",
-      "severity": "high",
-      "expires": "2027-01-31"
-    },
-    {
-      "id": "GHSA-4r6h-8v6p-xvw6",
-      "package": "xlsx",
-      "severity": "high",
-      "expires": "2027-01-31"
-    },
-    {
-      "id": "GHSA-5pgg-2g8v-p4x9",
-      "package": "xlsx",
-      "severity": "high",
-      "expires": "2027-01-31"
-    }
-  ]
+  "note": "Zero production high/critical GHSAs after P0.4 deps-security-update. CI fails on any new or expired entry.",
+  "advisories": []
 }

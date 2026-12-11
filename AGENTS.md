@@ -6,7 +6,7 @@
 
 - **What:** `finance-api` — serverless REST backend for the MisFinanzas mobile app (personal finance: monthly periods, expenses, incomes, savings, budgets, reports, XLSX export).
 - **Status:** In production. Single owner. Characterization test suite wired (`make test`).
-- **Stack:** Cloudflare Workers + Hono 4 + TypeScript (strict) + Cloudflare D1 (SQLite) + Zod 4 + Wrangler 4. `xlsx` is used only for export.
+- **Stack:** Cloudflare Workers + Hono 4 + TypeScript (strict) + Cloudflare D1 (SQLite) + Zod 4 + Wrangler 4. `fflate` is used for OOXML `.xlsx` export.
 - **Language convention:** Domain identifiers, DB tables/columns, routes and user-facing error messages are in **Spanish** (`gastos`, `periodo_id`, `'Periodo no encontrado.'`). Keep that convention when extending the domain; workflow docs and comments stay in English.
 
 ## Commands
