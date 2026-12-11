@@ -1,6 +1,6 @@
 # Handoff: `ci-devsecops-pipelines` (`finance-api`)
 
-- **Current Phase:** Implemented & Locally Verified — Ready for Local Commit & Task 4 (`Ask First` Push/PR Live Verification) (`2026-12-11`)
+- **Current Phase:** Completed & Live-Verified (`2026-12-11`)
 - **Risk Tier:** Tier 3 (Critical — `.github/workflows/**` is a High-Risk Surface in `AGENTS.md`)
 - **Author Vendor:** Antigravity / Gemini
 - **Challenger / Auditor Vendor:** Claude (`ai-delegate claude`)
@@ -27,7 +27,17 @@
 - Gitleaks `v8.30.1` (`sha256sum -c` OK): repo history (14 commits) → 0 leaks (exit 0); negative test (synthetic `ghp_` token in temp dir) → 1 leak (exit 1)
 - `make doctor` (local-only) → PASS (`6 pass, 1 warn, 0 fail`)
 - Audit remediation (`cc6a0bc6-eb03-4e9e-af1a-3fbae895146b`): 0 Critical/High; fixed M1 (empty `audit.json` guard), M2 (spec advisory count), M3 (unified `scripts/sca-gate.sh` in `make scan` & CI), L1–L6 (`dependabot.yml` cooldown, `[ -s sca-result.json ]`, skip `npm ci` in `sca`, cleaned stale `AGENTS.md` lines).
-- **Pending (Task 4 — `Ask First`):** Human-authorized `git push` + PR to `main` to verify live GitHub Actions `ci.yml` / `security.yml` runs and CodeQL SARIF ingestion (`gh api repos/fededlV/finance-api/code-scanning/analyses`).
+## Live PR Verification Evidence (Task 4 — `2026-12-11`)
+
+- **PR:** https://github.com/fededlV/finance-api/pull/3 (`chore/ai-workflow-onboarding` → `main`)
+- **All 6/6 Checks `SUCCESS`:**
+  - `CI / Format, Lint, Typecheck & Tests` → `SUCCESS` (https://github.com/fededlV/finance-api/actions/runs/48788611713/job/149995379807)
+  - `CI / Wrangler Dry-Run Build` → `SUCCESS` (https://github.com/fededlV/finance-api/actions/runs/48788611713/job/149995379315)
+  - `CI / SCA (Baseline-Gated npm audit)` → `SUCCESS` (https://github.com/fededlV/finance-api/actions/runs/48788611713/job/149995379769)
+  - `Security / Secret Scan (Gitleaks CLI)` → `SUCCESS` (https://github.com/fededlV/finance-api/actions/runs/48788611449/job/149995379269)
+  - `Security / SAST (CodeQL)` → `SUCCESS` (https://github.com/fededlV/finance-api/actions/runs/48788611449/job/149995379009)
+  - `CodeQL` SARIF check → `SUCCESS` (https://github.com/fededlV/finance-api/runs/149995857419)
+- **CodeQL SARIF Ingestion (`gh api repos/fededlV/finance-api/code-scanning/analyses`):** Analysis ID `2375208499` (`ref: refs/pull/3/merge`, `results_count: 0`, `created_at: 2026-12-11T13:06:32Z`).
 
 ## Delegation Sessions
 
