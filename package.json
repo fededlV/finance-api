@@ -6,6 +6,8 @@
     "lint": "oxlint",
     "fmt": "oxfmt --write",
     "fmt:check": "oxfmt --check",
+    "test": "vitest run",
+    "test:diff": "vitest run --changed --passWithNoTests",
     "typecheck": "tsc --noEmit",
     "deploy": "wrangler deploy --minify",
     "cf-typegen": "wrangler types --env-interface Env"
@@ -16,10 +18,12 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.11.3",
     "@cloudflare/workers-types": "^4.20260418.1",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
     "wrangler": "^4.4.0"
   }
 }

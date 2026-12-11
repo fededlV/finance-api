@@ -25,10 +25,10 @@ fmt-fix:
 	npm run fmt
 
 test:
-	@echo "TODO: configure 'test' (pending spec: characterization-tests with Vitest + @cloudflare/vitest-pool-workers)" >&2; exit 1
+	npm test
 
 test-diff:
-	@echo "TODO: configure 'test-diff' (depends on 'test')" >&2; exit 1
+	npm run test:diff
 
 # Bundles the Worker without uploading anything to Cloudflare.
 build:
