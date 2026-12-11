@@ -1,5 +1,6 @@
 import { SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import app from '../src/index';
 
 const jsonHeaders = { 'Content-Type': 'application/json' };
 
@@ -151,5 +152,32 @@ describe('Resumen & Balance Invariants', () => {
     expect(comp.periodo_actual.total_gastado).toBe(30000);
     expect(comp.periodo_anterior.total_gastado).toBe(20000);
     expect(comp.variacion_gastos_pct).toBe(50);
+  });
+
+  it('GET /resumen/:periodo_id returns 404 when period does not exist (never 200 fallback)', async () => {
+    const res = await SELF.fetch('http://example.com/resumen/999999');
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('Periodo no encontrado.');
+  });
+
+  it('GET /resumen/:periodo_id returns 400 on invalid periodo_id', async () => {
+    const res = await SELF.fetch('http://example.com/resumen/abc');
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(typeof body.error).toBe('string');
+  });
+
+  it('GET /resumen/:periodo_id returns 500 when D1 throws (never 200 fallback)', async () => {
+    const failingDb = {
+      prepare: () => {
+        throw new Error('D1 query failure');
+      },
+    } as unknown as D1Database;
+
+    const res = await app.request('/resumen/1', { method: 'GET' }, { financeDB: failingDb });
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('Internal Server Error');
   });
 });
