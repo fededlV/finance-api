@@ -13,8 +13,8 @@
     "cf-typegen": "wrangler types --env-interface Env"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "hono": "^4.12.14",
-    "xlsx": "^0.18.5",
     "zod": "^4.3.6"
   },
   "devDependencies": {

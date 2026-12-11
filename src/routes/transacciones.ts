@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { AppError } from '../middlewares/error.middleware';
 import { getExportData } from '../services/resumen.service';
-import * as XLSX from 'xlsx';
+import { buildXlsxWorkbook } from '../utils/xlsx';
 import type { AppVariables, Env } from '../types/env';
 
 const parsePositiveInt = (value: string, field: string): number => {
@@ -33,54 +33,37 @@ transaccionesRoutes.get('/exportar', async (c) => {
     return `$ ${value.toFixed(2)}`;
   };
 
-  const wb = XLSX.utils.book_new();
+  const headers = ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] as const;
 
-  const wsGastos = XLSX.utils.json_to_sheet(
-    gastos.map((g) => ({
-      Fecha: g.fecha,
-      Descripción: g.descripcion,
-      'Monto Formateado': formatMonto(g.monto),
-      'Nota/Origen': g.nota || '',
-    })),
-    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] },
-  );
-  XLSX.utils.book_append_sheet(wb, wsGastos, 'Gastos');
+  const excelBuffer = buildXlsxWorkbook([
+    {
+      name: 'Gastos',
+      headers,
+      rows: gastos.map((g) => [g.fecha, g.descripcion, formatMonto(g.monto), g.nota || '']),
+    },
+    {
+      name: 'Ingresos',
+      headers,
+      rows: ingresos.map((i) => [i.fecha, i.descripcion, formatMonto(i.monto), i.nota || '']),
+    },
+    {
+      name: 'Ahorros',
+      headers,
+      rows: ahorros.map((a) => {
+        let notaOrigen = '';
+        if (a.origen && a.nota) {
+          notaOrigen = `${a.origen} - ${a.nota}`;
+        } else if (a.origen) {
+          notaOrigen = a.origen;
+        } else if (a.nota) {
+          notaOrigen = a.nota;
+        }
+        return [a.fecha, a.descripcion, formatMonto(a.monto, a.moneda), notaOrigen];
+      }),
+    },
+  ]);
 
-  const wsIngresos = XLSX.utils.json_to_sheet(
-    ingresos.map((i) => ({
-      Fecha: i.fecha,
-      Descripción: i.descripcion,
-      'Monto Formateado': formatMonto(i.monto),
-      'Nota/Origen': i.nota || '',
-    })),
-    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] },
-  );
-  XLSX.utils.book_append_sheet(wb, wsIngresos, 'Ingresos');
-
-  const wsAhorros = XLSX.utils.json_to_sheet(
-    ahorros.map((a) => {
-      let notaOrigen = '';
-      if (a.origen && a.nota) {
-        notaOrigen = `${a.origen} - ${a.nota}`;
-      } else if (a.origen) {
-        notaOrigen = a.origen;
-      } else if (a.nota) {
-        notaOrigen = a.nota;
-      }
-      return {
-        Fecha: a.fecha,
-        Descripción: a.descripcion,
-        'Monto Formateado': formatMonto(a.monto, a.moneda),
-        'Nota/Origen': notaOrigen,
-      };
-    }),
-    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] },
-  );
-  XLSX.utils.book_append_sheet(wb, wsAhorros, 'Ahorros');
-
-  const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-
-  return c.body(excelBuffer as any, 200, {
+  return c.body(excelBuffer, 200, {
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'Content-Disposition': `attachment; filename=Resumen_Periodo_${periodoId}.xlsx`,
   });
