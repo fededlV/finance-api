@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality:
+    name: Format, Lint, Typecheck & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.x"
+          cache: npm
+
+      - name: Install dependencies
+        run: make setup
+
+      - name: Format check (oxfmt)
+        run: make fmt
+
+      - name: Lint & Typecheck (oxlint + tsc)
+        run: make lint
+
+      - name: Characterization tests (Vitest + ephemeral D1)
+        run: make test
+
+  build-dry-run:
+    name: Wrangler Dry-Run Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.x"
+          cache: npm
+
+      - name: Install dependencies
+        run: make setup
+
+      - name: Bundle Worker (dry-run, no upload)
+        run: make build
+
+  sca:
+    name: SCA (Baseline-Gated npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.x"
+          cache: npm
+
+      - name: Run baseline-gated SCA (no install scripts)
+        env:
+          SCA_RESULT_FILE: sca-result.json
+        run: make scan
+
+      - name: Publish SCA summary
+        if: always()
+        run: |
+          {
+            echo "### SCA Summary (\`npm audit --omit=dev\`)"
+            echo ""
+            if [ -s sca-result.json ]; then
+              echo "| Metric | Count |"
+              echo "| :--- | ---: |"
+              echo "| High/Critical found | $(jq '.total_high_critical' sca-result.json) |"
+              echo "| Baseline allowlisted | $(jq '.baseline_count' sca-result.json) |"
+              echo "| **Unlisted (blocking)** | $(jq '.unlisted | length' sca-result.json) |"
+              echo "| **Expired (blocking)** | $(jq '.expired | length' sca-result.json) |"
+            else
+              echo "Audit did not produce \`sca-result.json\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

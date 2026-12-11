@@ -37,23 +37,23 @@ transaccionesRoutes.get('/exportar', async (c) => {
 
   const wsGastos = XLSX.utils.json_to_sheet(
     gastos.map((g) => ({
-      'Fecha': g.fecha,
-      'Descripción': g.descripcion,
+      Fecha: g.fecha,
+      Descripción: g.descripcion,
       'Monto Formateado': formatMonto(g.monto),
       'Nota/Origen': g.nota || '',
     })),
-    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] }
+    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] },
   );
   XLSX.utils.book_append_sheet(wb, wsGastos, 'Gastos');
 
   const wsIngresos = XLSX.utils.json_to_sheet(
     ingresos.map((i) => ({
-      'Fecha': i.fecha,
-      'Descripción': i.descripcion,
+      Fecha: i.fecha,
+      Descripción: i.descripcion,
       'Monto Formateado': formatMonto(i.monto),
       'Nota/Origen': i.nota || '',
     })),
-    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] }
+    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] },
   );
   XLSX.utils.book_append_sheet(wb, wsIngresos, 'Ingresos');
 
@@ -68,13 +68,13 @@ transaccionesRoutes.get('/exportar', async (c) => {
         notaOrigen = a.nota;
       }
       return {
-        'Fecha': a.fecha,
-        'Descripción': a.descripcion,
+        Fecha: a.fecha,
+        Descripción: a.descripcion,
         'Monto Formateado': formatMonto(a.monto, a.moneda),
         'Nota/Origen': notaOrigen,
       };
     }),
-    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] }
+    { header: ['Fecha', 'Descripción', 'Monto Formateado', 'Nota/Origen'] },
   );
   XLSX.utils.book_append_sheet(wb, wsAhorros, 'Ahorros');
 

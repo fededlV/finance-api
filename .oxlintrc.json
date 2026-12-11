@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "typescript/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }],
+    "import/no-duplicates": "error"
+  },
+  "env": {
+    "es2022": true,
+    "worker": true
+  },
+  "ignorePatterns": ["node_modules/**", ".wrangler/**", "dist/**"]
+}

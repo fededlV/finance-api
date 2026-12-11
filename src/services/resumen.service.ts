@@ -54,9 +54,13 @@ const getTotalsForPeriod = async (
   periodoId: number,
 ): Promise<{ total_gastado: number; total_ahorrado_ars: number }> => {
   const [spentResult, savedArsResult] = await db.batch([
-    db.prepare('SELECT COALESCE(SUM(monto), 0) AS total FROM gastos WHERE periodo_id = ?').bind(periodoId),
     db
-      .prepare("SELECT COALESCE(SUM(monto), 0) AS total FROM ahorros WHERE periodo_id = ? AND moneda = 'ARS'")
+      .prepare('SELECT COALESCE(SUM(monto), 0) AS total FROM gastos WHERE periodo_id = ?')
+      .bind(periodoId),
+    db
+      .prepare(
+        "SELECT COALESCE(SUM(monto), 0) AS total FROM ahorros WHERE periodo_id = ? AND moneda = 'ARS'",
+      )
       .bind(periodoId),
   ]);
 
@@ -69,7 +73,10 @@ const getTotalsForPeriod = async (
   };
 };
 
-export const getResumenPeriodo = async (db: D1Database, periodoId: number): Promise<ResumenPeriodo> => {
+export const getResumenPeriodo = async (
+  db: D1Database,
+  periodoId: number,
+): Promise<ResumenPeriodo> => {
   const periodo = await getPeriodById(db, periodoId);
 
   const [
@@ -80,13 +87,21 @@ export const getResumenPeriodo = async (db: D1Database, periodoId: number): Prom
     gastosCategoriaResult,
     presupuestosEstadoResult,
   ] = await db.batch([
-    db.prepare('SELECT COALESCE(SUM(monto), 0) AS total FROM ingresos WHERE periodo_id = ?').bind(periodoId),
-    db.prepare('SELECT COALESCE(SUM(monto), 0) AS total FROM gastos WHERE periodo_id = ?').bind(periodoId),
     db
-      .prepare("SELECT COALESCE(SUM(monto), 0) AS total FROM ahorros WHERE periodo_id = ? AND moneda = 'ARS'")
+      .prepare('SELECT COALESCE(SUM(monto), 0) AS total FROM ingresos WHERE periodo_id = ?')
       .bind(periodoId),
     db
-      .prepare("SELECT COALESCE(SUM(monto), 0) AS total FROM ahorros WHERE periodo_id = ? AND moneda = 'USD'")
+      .prepare('SELECT COALESCE(SUM(monto), 0) AS total FROM gastos WHERE periodo_id = ?')
+      .bind(periodoId),
+    db
+      .prepare(
+        "SELECT COALESCE(SUM(monto), 0) AS total FROM ahorros WHERE periodo_id = ? AND moneda = 'ARS'",
+      )
+      .bind(periodoId),
+    db
+      .prepare(
+        "SELECT COALESCE(SUM(monto), 0) AS total FROM ahorros WHERE periodo_id = ? AND moneda = 'USD'",
+      )
       .bind(periodoId),
     db
       .prepare(
@@ -112,16 +127,32 @@ export const getResumenPeriodo = async (db: D1Database, periodoId: number): Prom
   ]);
 
   const totalIngresos =
-    toNumber(((ingresosTotalResult as D1Result<AggregateRow>).results[0] as AggregateRow | undefined)?.total) || 0;
+    toNumber(
+      ((ingresosTotalResult as D1Result<AggregateRow>).results[0] as AggregateRow | undefined)
+        ?.total,
+    ) || 0;
   const totalGastado =
-    toNumber(((gastosTotalResult as D1Result<AggregateRow>).results[0] as AggregateRow | undefined)?.total) || 0;
+    toNumber(
+      ((gastosTotalResult as D1Result<AggregateRow>).results[0] as AggregateRow | undefined)?.total,
+    ) || 0;
   const totalAhorradoArs =
-    toNumber(((ahorroArsTotalResult as D1Result<AggregateRow>).results[0] as AggregateRow | undefined)?.total) || 0;
+    toNumber(
+      ((ahorroArsTotalResult as D1Result<AggregateRow>).results[0] as AggregateRow | undefined)
+        ?.total,
+    ) || 0;
   const totalAhorradoUsd =
-    toNumber(((ahorroUsdTotalResult as D1Result<AggregateRow>).results[0] as AggregateRow | undefined)?.total) || 0;
+    toNumber(
+      ((ahorroUsdTotalResult as D1Result<AggregateRow>).results[0] as AggregateRow | undefined)
+        ?.total,
+    ) || 0;
 
-  const gastosRows = (gastosCategoriaResult as D1Result<{ categoria_id: number; nombre: string; total: number | null }>)
-    .results;
+  const gastosRows = (
+    gastosCategoriaResult as D1Result<{
+      categoria_id: number;
+      nombre: string;
+      total: number | null;
+    }>
+  ).results;
 
   const gastosPorCategoria: GastoPorCategoria[] = gastosRows.map((row) => {
     const total = toNumber(row.total);
@@ -135,8 +166,13 @@ export const getResumenPeriodo = async (db: D1Database, periodoId: number): Prom
     };
   });
 
-  const presupuestosRows = (presupuestosEstadoResult as D1Result<{ categoria_id: number; limite: number; gastado: number | null }>)
-    .results;
+  const presupuestosRows = (
+    presupuestosEstadoResult as D1Result<{
+      categoria_id: number;
+      limite: number;
+      gastado: number | null;
+    }>
+  ).results;
 
   const presupuestosEstado: PresupuestoEstado[] = presupuestosRows.map((row) => {
     const gastado = toNumber(row.gastado);
@@ -211,7 +247,10 @@ export const getComparativaPeriodo = async (
   return {
     periodo_actual: periodoActual,
     periodo_anterior: periodoAnterior,
-    variacion_gastos_pct: calcPercentageChange(periodoActual.total_gastado, periodoAnterior.total_gastado),
+    variacion_gastos_pct: calcPercentageChange(
+      periodoActual.total_gastado,
+      periodoAnterior.total_gastado,
+    ),
     variacion_ahorros_pct: calcPercentageChange(
       periodoActual.total_ahorrado_ars,
       periodoAnterior.total_ahorrado_ars,
@@ -237,9 +276,21 @@ export const getExportData = async (db: D1Database, periodoId: number): Promise<
   await getPeriodById(db, periodoId);
 
   const [gastosResult, ingresosResult, ahorrosResult] = await db.batch([
-    db.prepare(`SELECT fecha, descripcion, monto, nota FROM gastos WHERE periodo_id = ? ORDER BY fecha ASC, id ASC`).bind(periodoId),
-    db.prepare(`SELECT fecha, descripcion, monto, nota FROM ingresos WHERE periodo_id = ? ORDER BY fecha ASC, id ASC`).bind(periodoId),
-    db.prepare(`SELECT fecha, descripcion, monto, moneda, origen, nota FROM ahorros WHERE periodo_id = ? ORDER BY fecha ASC, id ASC`).bind(periodoId),
+    db
+      .prepare(
+        `SELECT fecha, descripcion, monto, nota FROM gastos WHERE periodo_id = ? ORDER BY fecha ASC, id ASC`,
+      )
+      .bind(periodoId),
+    db
+      .prepare(
+        `SELECT fecha, descripcion, monto, nota FROM ingresos WHERE periodo_id = ? ORDER BY fecha ASC, id ASC`,
+      )
+      .bind(periodoId),
+    db
+      .prepare(
+        `SELECT fecha, descripcion, monto, moneda, origen, nota FROM ahorros WHERE periodo_id = ? ORDER BY fecha ASC, id ASC`,
+      )
+      .bind(periodoId),
   ]);
 
   return {

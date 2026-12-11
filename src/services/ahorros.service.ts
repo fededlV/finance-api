@@ -107,7 +107,11 @@ export const createAhorro = async (db: D1Database, input: CreateAhorroInput): Pr
   }
 };
 
-export const patchAhorro = async (db: D1Database, id: number, input: PatchAhorroInput): Promise<Ahorro> => {
+export const patchAhorro = async (
+  db: D1Database,
+  id: number,
+  input: PatchAhorroInput,
+): Promise<Ahorro> => {
   const updates: string[] = [];
   const params: Array<number | string | null> = [];
 

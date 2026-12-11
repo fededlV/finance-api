@@ -2,7 +2,13 @@ import { Hono } from 'hono';
 import { AppError } from '../middlewares/error.middleware';
 import { validateBody } from '../middlewares/validate.middleware';
 import { createPeriodoSchema, patchPeriodoSchema } from '../schemas/periodo.schema';
-import { createPeriodo, getOrCreatePeriodoActual, getPeriodoById, listPeriodos, patchPeriodo } from '../services/periodos.service';
+import {
+  createPeriodo,
+  getOrCreatePeriodoActual,
+  getPeriodoById,
+  listPeriodos,
+  patchPeriodo,
+} from '../services/periodos.service';
 import type { CreatePeriodoInput, PatchPeriodoInput } from '../schemas/periodo.schema';
 import type { AppVariables, Env } from '../types/env';
 
@@ -41,7 +47,7 @@ periodosRoutes.get('/actual', async (c) => {
       return c.json({ data: fallbackPeriodo }, 200);
     }
     return c.json({ data }, 200);
-  } catch (error: unknown) {
+  } catch {
     return c.json({ data: fallbackPeriodo }, 200);
   }
 });
