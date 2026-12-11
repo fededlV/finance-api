@@ -34,9 +34,9 @@ test-diff:
 build:
 	npx --no-install wrangler deploy --env="" --dry-run --outdir .wrangler/dry-run
 
-# SCA on production dependencies. Secret scanning / SAST not configured yet.
+# SCA on production dependencies (baseline-gated via .github/sca-baseline.json; CI adds Gitleaks + CodeQL).
 scan:
-	npm audit --omit=dev --audit-level=high
+	./scripts/sca-gate.sh
 
 e2e:
 	@echo "TODO: configure 'e2e' (pending spec after 'test' exists)" >&2; exit 1

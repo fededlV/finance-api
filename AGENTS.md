@@ -5,7 +5,7 @@
 ## Project Context
 
 - **What:** `finance-api` — serverless REST backend for the MisFinanzas mobile app (personal finance: monthly periods, expenses, incomes, savings, budgets, reports, XLSX export).
-- **Status:** In production. Single owner. No automated tests yet (see `docs/reverse-spec-report.md`).
+- **Status:** In production. Single owner. Characterization test suite wired (`make test`).
 - **Stack:** Cloudflare Workers + Hono 4 + TypeScript (strict) + Cloudflare D1 (SQLite) + Zod 4 + Wrangler 4. `xlsx` is used only for export.
 - **Language convention:** Domain identifiers, DB tables/columns, routes and user-facing error messages are in **Spanish** (`gastos`, `periodo_id`, `'Periodo no encontrado.'`). Keep that convention when extending the domain; workflow docs and comments stay in English.
 
@@ -21,7 +21,7 @@ Unified 10-verb Command Contract (`just` primary, `make` fallback — local, hoo
 | `test` | Full automated test suite | `make test` | Wired (`vitest run` + `@cloudflare/vitest-plugin` with local D1) |
 | `test-diff` | Fast targeted tests + diff coverage/mutation | `make test-diff` | Wired (`vitest run --changed --passWithNoTests`) |
 | `build` | Compile / bundle / build artifacts | `make build` | Wired (`wrangler deploy --dry-run`, no upload) |
-| `scan` | Local DevSecOps checks (secrets, SAST, SCA) | `make scan` | SCA only (`npm audit`, prod deps). Currently **fails**: 3 high advisories (see reverse-spec report) |
+| `scan` | Local DevSecOps checks (SCA) | `make scan` | Wired (`./scripts/sca-gate.sh` against `.github/sca-baseline.json`; CI adds Gitleaks + CodeQL) |
 | `e2e` | End-to-end / browser / integration suite | `make e2e` | **TODO** — no integration suite |
 | `release` | Dry-run / package release (human-authorized) | `make release` | Dry-run only; real deploy is `npm run deploy` (Ask First) |
 | `doctor` | Project-level environment & contract check | `make doctor` | Wired (toolchain + `ai-workflow doctor`; warnings do not fail it) |
@@ -108,7 +108,8 @@ Changes MUST preserve these unless an approved spec says otherwise:
 - `src/db/schema.sql`: Full schema snapshot used by README/SETUP bootstrap (must stay in sync with `migrations/`).
 - `src/db/seed.sql`: **Destructive** test-data seed (wipes periods, expenses, savings, budgets). Local/preview only.
 - `seed.sql`: Minimal seed creating period id 1.
-- `tests/`: Not created yet — first automated suite is a pending spec.
+- `tests/`: Characterization test suite (Vitest + `@cloudflare/vitest-plugin` against ephemeral local D1).
+- `.github/workflows/`: GitHub Actions CI (`ci.yml`: fmt, lint, test, dry-run build, baseline-gated SCA) and DevSecOps (`security.yml`: Gitleaks CLI + CodeQL SAST), plus `.github/dependabot.yml` (`github-actions`).
 - `specs/`: Change specifications (`specs/<change>/{spec.md,tasks.md,handoff.md}`)
 - `docs/adr/`: Architectural Decision Records (`NNNN-<slug>.md`)
 - `docs/reverse-spec-report.md`: Onboarding audit of docs vs. code and recommended specs.
@@ -121,7 +122,7 @@ Changes MUST preserve these unless an approved spec says otherwise:
   - Require `specs/<change>/spec.md` with `Status: Approved` before executing Tier 2/3 implementation tasks.
   - Keep work-unit commits reviewable (`<= 400` authored changed lines) with Conventional Commits.
   - When this repo tracks `docs/error-log.md` (or `ERRORES.md`), append an entry after resolving any non-trivial build, pipeline, infra, or runtime failure (root cause, fix, prevention; omit secrets/PII).
-  - Run `make lint` and `make build` before declaring any code change done (they are the only real gates until tests exist).
+  - Run `make fmt`, `make lint`, `make test`, and `make build` before declaring any code change done.
   - Pass `--env local` or `--env preview` explicitly to every `wrangler d1` command.
   - Ship schema changes as a new file in `migrations/` and mirror it in `src/db/schema.sql` in the same change.
 - **Ask First:**
