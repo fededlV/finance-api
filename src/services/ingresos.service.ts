@@ -67,20 +67,17 @@ export const getIngresoById = async (db: D1Database, id: number): Promise<Ingres
   return ingreso;
 };
 
-export const createIngreso = async (db: D1Database, input: CreateIngresoInput): Promise<Ingreso> => {
+export const createIngreso = async (
+  db: D1Database,
+  input: CreateIngresoInput,
+): Promise<Ingreso> => {
   try {
     const result = await db
       .prepare(
         `INSERT INTO ingresos (periodo_id, descripcion, monto, fecha, nota)
          VALUES (?, ?, ?, ?, ?)`,
       )
-      .bind(
-        input.periodo_id,
-        input.descripcion,
-        input.monto,
-        input.fecha,
-        input.nota ?? null,
-      )
+      .bind(input.periodo_id, input.descripcion, input.monto, input.fecha, input.nota ?? null)
       .run();
 
     const rowId = getLastRowId(result);
@@ -107,7 +104,11 @@ export const createIngreso = async (db: D1Database, input: CreateIngresoInput): 
   }
 };
 
-export const patchIngreso = async (db: D1Database, id: number, input: PatchIngresoInput): Promise<Ingreso> => {
+export const patchIngreso = async (
+  db: D1Database,
+  id: number,
+  input: PatchIngresoInput,
+): Promise<Ingreso> => {
   const updates: string[] = [];
   const params: Array<number | string | null> = [];
 

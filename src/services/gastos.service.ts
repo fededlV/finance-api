@@ -126,7 +126,11 @@ export const createGasto = async (db: D1Database, input: CreateGastoInput): Prom
   }
 };
 
-export const replaceGasto = async (db: D1Database, id: number, input: PutGastoInput): Promise<Gasto> => {
+export const replaceGasto = async (
+  db: D1Database,
+  id: number,
+  input: PutGastoInput,
+): Promise<Gasto> => {
   try {
     const result = await db
       .prepare(
@@ -167,7 +171,11 @@ export const replaceGasto = async (db: D1Database, id: number, input: PutGastoIn
   }
 };
 
-export const patchGasto = async (db: D1Database, id: number, input: PatchGastoInput): Promise<Gasto> => {
+export const patchGasto = async (
+  db: D1Database,
+  id: number,
+  input: PatchGastoInput,
+): Promise<Gasto> => {
   const updates: string[] = [];
   const params: Array<number | string | null> = [];
 

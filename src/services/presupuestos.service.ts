@@ -19,7 +19,10 @@ const getChangedRows = (result: D1Result<unknown>): number => {
   return maybeMeta?.changes ?? 0;
 };
 
-export const listPresupuestos = async (db: D1Database, periodoId?: number): Promise<Presupuesto[]> => {
+export const listPresupuestos = async (
+  db: D1Database,
+  periodoId?: number,
+): Promise<Presupuesto[]> => {
   let sql = `SELECT id, periodo_id, categoria_id, monto_limite
              FROM presupuestos`;
 

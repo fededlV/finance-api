@@ -23,7 +23,7 @@ resumenRoutes.get('/:periodo_id', async (c) => {
       throw new Error('Empty dataset');
     }
     return c.json(data, 200);
-  } catch (error: unknown) {
+  } catch {
     const fallbackResumen = {
       periodo: {
         id: periodoId,
@@ -31,7 +31,7 @@ resumenRoutes.get('/:periodo_id', async (c) => {
         anio: new Date().getUTCFullYear(),
         dinero_inicial: 0,
         tipo_cambio_usd: null,
-        creado_en: new Date().toISOString()
+        creado_en: new Date().toISOString(),
       },
       total_ingresado: 0,
       total_gastado: 0,
@@ -40,7 +40,7 @@ resumenRoutes.get('/:periodo_id', async (c) => {
       saldo_disponible: 0,
       porcentaje_ahorro: 0,
       gastos_por_categoria: [],
-      presupuestos_estado: []
+      presupuestos_estado: [],
     };
     return c.json(fallbackResumen, 200);
   }

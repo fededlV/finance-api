@@ -77,9 +77,20 @@ export const getOrCreatePeriodoActual = async (db: D1Database): Promise<Periodo>
   if (lastPeriod) {
     const lastPeriodId = lastPeriod.id;
     const [ingresosResult, gastosResult, ahorrosResult] = await Promise.all([
-      db.prepare(`SELECT COALESCE(SUM(monto), 0) as total FROM ingresos WHERE periodo_id = ?`).bind(lastPeriodId).first<{ total: number }>(),
-      db.prepare(`SELECT COALESCE(SUM(monto), 0) as total FROM gastos WHERE periodo_id = ?`).bind(lastPeriodId).first<{ total: number }>(),
-      db.prepare(`SELECT COALESCE(SUM(monto), 0) as total FROM ahorros WHERE periodo_id = ? AND moneda = 'ARS'`).bind(lastPeriodId).first<{ total: number }>(),
+      db
+        .prepare(`SELECT COALESCE(SUM(monto), 0) as total FROM ingresos WHERE periodo_id = ?`)
+        .bind(lastPeriodId)
+        .first<{ total: number }>(),
+      db
+        .prepare(`SELECT COALESCE(SUM(monto), 0) as total FROM gastos WHERE periodo_id = ?`)
+        .bind(lastPeriodId)
+        .first<{ total: number }>(),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(monto), 0) as total FROM ahorros WHERE periodo_id = ? AND moneda = 'ARS'`,
+        )
+        .bind(lastPeriodId)
+        .first<{ total: number }>(),
     ]);
 
     const totalIngresos = ingresosResult?.total ?? 0;
@@ -132,7 +143,10 @@ export const getOrCreatePeriodoActual = async (db: D1Database): Promise<Periodo>
   return created;
 };
 
-export const createPeriodo = async (db: D1Database, input: CreatePeriodoInput): Promise<Periodo> => {
+export const createPeriodo = async (
+  db: D1Database,
+  input: CreatePeriodoInput,
+): Promise<Periodo> => {
   try {
     const insertResult = await db
       .prepare(
