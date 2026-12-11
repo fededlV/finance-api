@@ -1,5 +1,13 @@
 import { SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import app from '../src/index';
+
+const createFailingDb = (): D1Database =>
+  ({
+    prepare: () => {
+      throw new Error('D1 unavailable');
+    },
+  }) as unknown as D1Database;
 
 describe('Health & Error Contract', () => {
   it('GET /health returns 200 ok', async () => {
@@ -64,5 +72,34 @@ describe('Health & Error Contract', () => {
       body: JSON.stringify({ periodo_id: periodo.id, categoria_id: 1, monto_limite: 80000 }),
     });
     expect(dupBudget.status).toBe(409);
+  });
+
+  it('GET /periodos/actual returns 200 with a persisted period (id > 0)', async () => {
+    const res = await SELF.fetch('http://example.com/periodos/actual');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { id: number; mes: number; anio: number } };
+    expect(body.data.id).toBeGreaterThan(0);
+  });
+
+  it('GET /periodos/actual returns 503 when financeDB binding is missing', async () => {
+    const res = await app.request(
+      '/periodos/actual',
+      { method: 'GET' },
+      { financeDB: undefined as unknown as D1Database },
+    );
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('Base de datos no disponible.');
+  });
+
+  it('GET /periodos/actual returns 500 when D1 throws (never fake id: 0)', async () => {
+    const res = await app.request(
+      '/periodos/actual',
+      { method: 'GET' },
+      { financeDB: createFailingDb() },
+    );
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('Internal Server Error');
   });
 });

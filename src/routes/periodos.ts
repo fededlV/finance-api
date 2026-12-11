@@ -29,27 +29,12 @@ periodosRoutes.get('/', async (c) => {
   return c.json({ data }, 200);
 });
 periodosRoutes.get('/actual', async (c) => {
-  const fallbackPeriodo = {
-    id: 0,
-    mes: new Date().getUTCMonth() + 1,
-    anio: new Date().getUTCFullYear(),
-    dinero_inicial: 0,
-    tipo_cambio_usd: null,
-    creado_en: new Date().toISOString(),
-  };
-
   if (!c.env.financeDB) {
-    return c.json({ data: fallbackPeriodo }, 200);
+    throw new AppError('Base de datos no disponible.', 503);
   }
-  try {
-    const data = await getOrCreatePeriodoActual(c.env.financeDB);
-    if (!data) {
-      return c.json({ data: fallbackPeriodo }, 200);
-    }
-    return c.json({ data }, 200);
-  } catch {
-    return c.json({ data: fallbackPeriodo }, 200);
-  }
+
+  const data = await getOrCreatePeriodoActual(c.env.financeDB);
+  return c.json({ data }, 200);
 });
 
 periodosRoutes.get('/:id', async (c) => {
