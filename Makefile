@@ -13,15 +13,16 @@ help:
 setup:
 	npm ci
 
-# Typecheck only until a linter (e.g. Biome) is adopted.
+# Lint (oxlint) + TypeScript typecheck.
 lint:
+	npm run lint
 	npm run typecheck
 
 fmt:
-	@echo "TODO: configure 'fmt' (pending spec: adopt Biome or Prettier)" >&2; exit 1
+	npm run fmt:check
 
 fmt-fix:
-	@echo "TODO: configure 'fmt-fix' (pending spec: adopt Biome or Prettier)" >&2; exit 1
+	npm run fmt
 
 test:
 	@echo "TODO: configure 'test' (pending spec: characterization-tests with Vitest + @cloudflare/vitest-pool-workers)" >&2; exit 1

@@ -3,6 +3,9 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "lint": "oxlint",
+    "fmt": "oxfmt --write",
+    "fmt:check": "oxfmt --check",
     "typecheck": "tsc --noEmit",
     "deploy": "wrangler deploy --minify",
     "cf-typegen": "wrangler types --env-interface Env"
@@ -14,6 +17,8 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260418.1",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "typescript": "^6.0.3",
     "wrangler": "^4.4.0"
   }

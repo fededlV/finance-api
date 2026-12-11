@@ -16,8 +16,8 @@ Unified 10-verb Command Contract (`just` primary, `make` fallback — local, hoo
 | Verb | Purpose | Command | Status |
 | :--- | :--- | :--- | :--- |
 | `setup` | Install deps / bootstrap local dev env | `make setup` | Wired (`npm ci`) |
-| `lint` | Static analysis & style checks | `make lint` | Typecheck only (`tsc --noEmit`); no linter yet |
-| `fmt` | Format check (`fmt-fix` to auto-format) | `make fmt` | **TODO** — no formatter configured |
+| `lint` | Static analysis & style checks | `make lint` | Wired (`oxlint` + `tsc --noEmit`) |
+| `fmt` | Format check (`fmt-fix` to auto-format) | `make fmt` | Wired (`oxfmt --check`; `make fmt-fix` runs `oxfmt --write`) |
 | `test` | Full automated test suite | `make test` | **TODO** — no test runner configured |
 | `test-diff` | Fast targeted tests + diff coverage/mutation | `make test-diff` | **TODO** — depends on `test` |
 | `build` | Compile / bundle / build artifacts | `make build` | Wired (`wrangler deploy --dry-run`, no upload) |
