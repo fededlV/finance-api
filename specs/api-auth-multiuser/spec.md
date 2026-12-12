@@ -1,0 +1,236 @@
+# Spec: Multi-User Authentication, Data Isolation & CORS Hardening (`finance-api`)
+
+- **Change:** `api-auth-multiuser` (P1.1)
+- **Status:** Approved
+- **Risk Tier:** Tier 3 (Critical — modifies `migrations/**`, `src/db/schema.sql`, `src/index.ts`, `src/middlewares/**`, `src/types/env.d.ts`, `wrangler.toml`, and adds `src/routes/auth.ts` / `src/services/auth.service.ts` / `src/middlewares/auth.middleware.ts`, matching multiple High-Risk Surfaces in `AGENTS.md`)
+- **Date:** `2026-12-11`
+- **ADR:** [docs/adr/0001-multiuser-auth-and-cors.md](../../docs/adr/0001-multiuser-auth-and-cors.md)
+
+## 1. Goal & Scope
+
+Protect all financial data in `finance-api` with first-party multi-user authentication (email + password with PBKDF2-SHA256, short-lived `HS256` JWT access tokens, D1-backed rotating opaque refresh tokens with reuse detection and absolute session lifetime, and Cloudflare Workers native Rate Limiting on `/auth/*`), enforce strict per-user data isolation (`usuario_id`) across every resource to prevent IDOR, safely backfill existing production periods for the owner via `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN`, and replace the permissive wildcard-reflecting CORS configuration with an explicit allowlist (`ALLOWED_ORIGINS`) plus security response headers.
+
+### In Scope
+
+1. **Database Migration (`migrations/0002_add_auth_multiuser.sql`) & `src/db/schema.sql` Sync (B1, I7):**
+   - Add `usuarios` table:
+     - `id INTEGER PRIMARY KEY AUTOINCREMENT`
+     - `email TEXT NOT NULL UNIQUE COLLATE NOCASE`
+     - `password_hash TEXT NOT NULL`
+     - `nombre TEXT NOT NULL`
+     - `creado_en TEXT NOT NULL DEFAULT (datetime('now'))`
+     - `modificado_en TEXT DEFAULT NULL`
+   - Add `refresh_tokens` table (I4):
+     - `id INTEGER PRIMARY KEY AUTOINCREMENT`
+     - `usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE`
+     - `token_hash TEXT NOT NULL UNIQUE` (SHA-256 hex digest; raw token never stored)
+     - `familia_id TEXT NOT NULL` (UUID for token-rotation family reuse detection)
+     - `familia_creado_en TEXT NOT NULL DEFAULT (datetime('now'))` (SQLite `YYYY-MM-DD HH:MM:SS` UTC; for 90-day absolute family lifetime)
+     - `expira_en TEXT NOT NULL` (SQLite `datetime()` UTC format `YYYY-MM-DD HH:MM:SS`, e.g. `datetime('now', '+30 days')` — all timestamp comparisons use `julianday()` in SQL to avoid ISO `'T'` vs space format mismatch)
+     - `revocado_en TEXT DEFAULT NULL` (SQLite `datetime('now')` UTC format)
+     - `creado_en TEXT NOT NULL DEFAULT (datetime('now'))`
+     - Indexes: `idx_refresh_tokens_usuario ON refresh_tokens(usuario_id)`, `idx_refresh_tokens_familia ON refresh_tokens(familia_id)`.
+   - **Safe `periodos` table rebuild (B1 — D1 transaction-safe backup → rebuild → restore):**
+     - Because Cloudflare D1 runs every migration inside an implicit transaction, `PRAGMA foreign_keys = OFF` is ignored and `PRAGMA defer_foreign_keys = ON` does NOT prevent `ON DELETE CASCADE` on `DROP TABLE periodos`.
+     - Therefore `0002_add_auth_multiuser.sql` MUST execute under `PRAGMA defer_foreign_keys = ON;`:
+       1. Back up all 4 child tables: `CREATE TABLE gastos_bak AS SELECT * FROM gastos;`, `CREATE TABLE ingresos_bak AS SELECT * FROM ingresos;`, `CREATE TABLE ahorros_bak AS SELECT * FROM ahorros;`, `CREATE TABLE presupuestos_bak AS SELECT * FROM presupuestos;`.
+       2. Create `periodos_new` with `usuario_id INTEGER DEFAULT NULL REFERENCES usuarios(id) ON DELETE CASCADE` and `UNIQUE(usuario_id, mes, anio)`.
+       3. Copy all existing `periodos` preserving `id`: `INSERT INTO periodos_new (id, usuario_id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en) SELECT id, NULL, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en FROM periodos;`.
+       4. `DROP TABLE periodos;` and `ALTER TABLE periodos_new RENAME TO periodos;`.
+       5. Restore all 4 child tables preserving exact `id`s (`INSERT INTO <child> SELECT * FROM <child>_bak;` for `gastos`, `ingresos`, `ahorros`, `presupuestos`) and `DROP TABLE <child>_bak;`.
+       6. Create `idx_periodos_usuario ON periodos(usuario_id)` and partial unique index `CREATE UNIQUE INDEX IF NOT EXISTS idx_periodos_legacy_mes_anio ON periodos(mes, anio) WHERE usuario_id IS NULL;` (I7 — preserves uniqueness for legacy NULL-owner rows during the migration-to-deploy window).
+     - Note: Rebuilding `periodos` sets its `sqlite_sequence` value to `MAX(id)`, which is safe because there is no `DELETE /periodos` endpoint.
+   - Mirror the exact resulting schema in `src/db/schema.sql`.
+   - Keep `src/db/seed.sql` and `seed.sql` compatible (`usuario_id` defaults to `NULL`, `tests/seed-scripts.test.ts` continues to pass).
+
+2. **Crypto & Token Primitives (`src/utils/crypto.ts`, zero new npm dependencies):**
+   - **Password Hashing (Web Crypto API — Cloudflare Workers native):**
+     - `PBKDF2` with `SHA-256`, `100_000` iterations (Cloudflare Workers Web Crypto maximum), 16-byte random salt (`crypto.getRandomValues`), 32-byte derived key.
+     - Storage format: `pbkdf2_sha256$100000$<base64url-salt>$<base64url-hash>`.
+     - Constant-time comparison: check equal byte length first (return `false` on mismatch so `crypto.subtle.timingSafeEqual` never throws — M2), then compare with `crypto.subtle.timingSafeEqual`.
+     - Stored hash parser validates format and rejects iterations `> 100_000` or malformed hashes by returning `false` (fail closed `401`, never `500` — M2).
+     - Dummy verification helper for non-existent users during login to mitigate timing-based user enumeration.
+   - **Access Tokens (`hono/jwt` — M1):**
+     - Signed with `HS256` using `env.JWT_SECRET`.
+     - Fail closed with `500` (`Configuracion de autenticacion invalida.`) if `env.JWT_SECRET` is missing or shorter than 32 characters.
+     - TTL: `900` seconds (15 minutes).
+     - Payload claims: `sub` (stringified `usuario.id`), `email`, `type: 'access'`, `iss: 'finance-api'`, `aud: 'finance-app'`, `iat`, `exp`.
+     - Verification uses `verify(token, secret, { alg: 'HS256', iss: 'finance-api', aud: 'finance-app' })` AND explicitly asserts `typeof payload.exp === 'number'`, `typeof payload.iat === 'number'`, `payload.type === 'access'`, and `sub` parses to a positive integer (M1 — `hono/jwt` skips `exp` if absent).
+   - **Refresh Tokens:**
+     - 32 cryptographically random bytes encoded as `base64url`.
+     - Stored in `refresh_tokens.token_hash` as SHA-256 hex digest.
+     - Sliding TTL: `30` days (`2_592_000` seconds), capped at an **absolute family lifetime of `90` days** from `familia_creado_en` (I4).
+
+3. **Auth Endpoints & Workers Rate Limiting (`src/routes/auth.ts`, `src/services/auth.service.ts`, `src/schemas/auth.schema.ts`, `wrangler.toml`):**
+   - **Cloudflare Workers Native Rate Limiting (`[[ratelimits]]`, I6, R3-B1, R4-B1):**
+     - Because `finance-api` runs on `*.workers.dev` (no custom zone for WAF rules), add native `[[ratelimits]]` binding `AUTH_RATE_LIMITER` in `wrangler.toml` (`namespace_id = "1001"`):
+       - Production default & `[env.preview]`: `simple = { limit = 20, period = 60 }`.
+       - `[env.local]`: `simple = { limit = 100000, period = 60 }` (defined on `env.local` so Wrangler 4 does not emit a non-inherited-binding warning, while preventing spurious `429`s during Vitest runs).
+     - Typed as `AUTH_RATE_LIMITER?: RateLimit` in `src/types/env.d.ts` (if undefined in any custom environment, the check is bypassed cleanly as a fallback).
+     - Enforce rate limiting on `POST /auth/login`, `POST /auth/register`, and `POST /auth/refresh` keyed by `${path}:${c.req.header('CF-Connecting-IP') ?? 'unknown'}`. When `AUTH_RATE_LIMITER` is present and `limit()` returns `{ success: false }`, return `429` `{ error: 'Demasiadas solicitudes. Intenta nuevamente en un minuto.' }` with `Retry-After: 60`.
+   - Public routes (allowlisted in `requireAuth`):
+     - `POST /auth/register`: validates `{ email, password, nombre, claim_token? }` (`email` trimmed + lowercased, valid email; `password` 8–128 chars for input hygiene; `nombre` 1–100 chars trimmed; optional `claim_token` string).
+       - **Protected `OWNER_EMAIL` backfill (B2) — checked BEFORE duplicate-email lookup:** Normalize both `email` and `env.OWNER_EMAIL` with `.trim().toLowerCase()`. When `env.OWNER_EMAIL` is non-empty and matches the registering email:
+         - `env.OWNER_CLAIM_TOKEN` MUST also be configured and `body.claim_token` MUST match it via constant-time comparison; if missing or wrong, reject immediately with `403` (`Token de reclamacion invalido.`) before checking whether the email already exists — preventing takeover, squatting, and email-existence leakage for the owner.
+         - When matched, insert the user and claim legacy periods (`UPDATE periodos SET usuario_id = last_insert_rowid() WHERE usuario_id IS NULL`) atomically via `db.batch`.
+       - Duplicate email (including SQLite `UNIQUE constraint failed` from simultaneous sign-ups) returns `409` (`El email ya esta registrado.`).
+       - Never place `OWNER_EMAIL` or `OWNER_CLAIM_TOKEN` in `wrangler.toml` `[vars]` (secrets / `.dev.vars` only).
+       - Returns `201` `{ data: { usuario: { id, email, nombre, creado_en }, access_token, refresh_token, expires_in: 900 } }`.
+     - `POST /auth/login`: validates `{ email, password }`. On missing user (after dummy PBKDF2 work) or invalid password, returns generic `401` (`Credenciales invalidas.`). Inserts refresh token with `expira_en = datetime('now', '+30 days')` (same on `/auth/register`) and opportunistically cleans up stale refresh tokens (`DELETE FROM refresh_tokens WHERE usuario_id = ? AND julianday('now') - julianday(COALESCE(revocado_en, expira_en)) > 7`, M5). Returns `200` `{ data: { usuario: { id, email, nombre, creado_en }, access_token, refresh_token, expires_in: 900 } }`.
+     - `POST /auth/refresh`: validates `{ refresh_token }`. Looks up `token_hash` (computing age/expiry via SQL `julianday()` on uniform `datetime()` UTC timestamps — R3-I1):
+       - If not found, expired (`julianday(expira_en) <= julianday('now')`), or family exceeded 90-day absolute lifetime (`julianday('now') - julianday(familia_creado_en) >= 90.0`): returns `401` (`Token de refresco invalido o expirado.`).
+       - If already revoked (`revocado_en IS NOT NULL`):
+         - **Concurrent-retry grace window (I4):** If `(julianday('now') - julianday(revocado_en)) * 86400 < 10`, return `401` (`Token de refresco invalido o revocado.`) **without** revoking the family so a concurrent mobile retry does not log out the winning refresh's `refresh_token_2`.
+         - If `(julianday('now') - julianday(revocado_en)) * 86400 >= 10`: **reuse detected** — revoke all tokens in the same `familia_id` for that user and return `401` (`Token de refresco invalido o revocado.`).
+       - Otherwise: executes atomic `db.batch`:
+         1. `UPDATE refresh_tokens SET revocado_en = datetime('now') WHERE id = ? AND revocado_en IS NULL`
+         2. `INSERT INTO refresh_tokens (usuario_id, token_hash, familia_id, familia_creado_en, expira_en) SELECT ?, ?, ?, ?, MIN(datetime('now', '+30 days'), datetime(?, '+90 days')) WHERE changes() = 1` (passing `familia_creado_en` from the existing row so the 90-day cap stays in uniform SQLite `datetime()` format)
+         - If the UPDATE changed `0` rows (lost concurrent race — I4), return `401` (`Token de refresco invalido o revocado.`) without issuing a second token and without revoking the winner's family.
+       - Opportunistically purges stale refresh tokens (`DELETE FROM refresh_tokens WHERE usuario_id = ? AND julianday('now') - julianday(COALESCE(revocado_en, expira_en)) > 7`, M5; note: once a revoked token is purged after 7 days, replaying it returns `401` without triggering family revocation — accepted tradeoff).
+       - Returns `200` `{ data: { access_token, refresh_token, expires_in: 900 } }`.
+     - `POST /auth/logout`: validates `{ refresh_token }`. Marks token revoked if present and unrevoked (idempotent). Returns `200` `{ data: { ok: true } }`.
+   - Authenticated routes (protected by default `requireAuth`):
+     - `POST /auth/logout-all`: revokes all unrevoked refresh tokens for `authUser.id` (existing access tokens remain valid until `exp`, at most `900s` — I4). Returns `200` `{ data: { ok: true } }`.
+     - `GET /auth/me`: returns `200` `{ data: { id, email, nombre, creado_en } }` (never returns `password_hash`).
+
+4. **Deny-by-Default Auth Middleware (`src/middlewares/auth.middleware.ts`) & Middleware Order (`src/index.ts`) (I3, I5):**
+   - Middleware registration order in `src/index.ts`:
+     1. **Security Headers middleware** (outermost — guarantees headers on `200`, `204` CORS preflight, `404`, and `500` responses).
+     2. **CORS middleware** (`ALLOWED_ORIGINS` allowlist — handles `OPTIONS` preflight with `204` before auth).
+     3. **`requireAuth` on `*`** (deny-by-default — any future route is automatically protected).
+   - Exact public `(method, normalizedPath)` allowlist (trailing slash stripped except `/`):
+     - `GET /health`
+     - `HEAD /health`
+     - `POST /auth/register`
+     - `POST /auth/login`
+     - `POST /auth/refresh`
+     - `POST /auth/logout`
+   - `categorias` (`GET /categorias`) remains a global read-only catalog by design, accessible to any authenticated user (M7).
+   - Missing, malformed, expired, missing-`exp`/`iat`, or tampered tokens return `401` `{ error: 'No autorizado.' }`.
+
+5. **Per-User Data Isolation (IDOR Prevention across all Services & Routes) (B3, B4, I1):**
+   - **Contract change (AGENTS Minimum Tier 2 — explicit):** On `POST`/`PUT`/`PATCH` of child resources (`gastos`, `ingresos`, `ahorros`, `presupuestos`), referencing a non-existent or foreign `periodo_id` now returns `404` `{ error: 'Periodo no encontrado.' }` (previously `400` `'Periodo o categoria invalida.'` via FK error), so foreign period existence is never leaked. Invalid `categoria_id` continues to return `400` `{ error: 'Periodo o categoria invalida.' }`.
+   - `periodos.service.ts`:
+     - `listPeriodos`, `getPeriodoById`, `createPeriodo`, `patchPeriodo`: all scoped by `usuario_id = ?`.
+     - `getOrCreatePeriodoActual`: **all 4 SELECT queries** (`existing`, `lastPeriod`, concurrent-insert fallback, and `created` select) **AND the `INSERT INTO periodos`** MUST include `usuario_id` (B3).
+   - `gastos.service.ts`, `ingresos.service.ts`, `ahorros.service.ts`, `presupuestos.service.ts`:
+     - `list*`: `JOIN periodos p ON t.periodo_id = p.id WHERE p.usuario_id = ?`. When `?periodo_id=<foreign>` is passed, returns `200 { data: [] }` (I1).
+     - `get*ById`: `JOIN periodos p ON t.periodo_id = p.id WHERE t.id = ? AND p.usuario_id = ?` → `404` with resource-specific message.
+     - `create*` (including `presupuestos.createOrReplacePresupuesto`): verify target `periodo_id` belongs to `usuario_id` before insert → `404` (`Periodo no encontrado.`) if not owned.
+     - `replaceGasto` (`PUT`) / `patch*` (`PATCH`): execute **one atomic `UPDATE`** checking record ownership AND (when `periodo_id` is supplied) target `periodo_id` ownership (`WHERE id = ? AND periodo_id IN (SELECT id FROM periodos WHERE usuario_id = ?) AND ? IN (SELECT id FROM periodos WHERE usuario_id = ?)`) so there is no check-then-write TOCTOU gap (I1). If `changes === 0`, disambiguate cleanly (if record exists for user, return `404` `'Periodo no encontrado.'`; else `404` resource-specific `'Gasto/Ingreso/Ahorro/Presupuesto no encontrado.'`).
+     - `delete*`: `DELETE FROM <table_name> WHERE id = ? AND periodo_id IN (SELECT id FROM periodos WHERE usuario_id = ?)` → `404` with resource-specific message if `changes === 0`.
+   - `resumen.service.ts` & `routes/transacciones.ts`:
+     - `getResumenPeriodo(db, periodoId, usuarioId)`: verifies `periodos.id = ? AND periodos.usuario_id = ?` → `404` `'Periodo no encontrado.'`.
+     - `getComparativaPeriodo(db, periodoId, usuarioId)`: verifies requested `periodoId` belongs to `usuarioId` AND scopes the `previousPeriod` lookup with `WHERE usuario_id = ? AND mes = ? AND anio = ?` (B3).
+     - `getExportData(db, periodoId, usuarioId)`: verifies `periodoId` belongs to `usuarioId` → `404` `'Periodo no encontrado.'`.
+
+6. **CORS Hardening & Security Headers (`src/index.ts`, `src/types/env.d.ts`, `.dev.vars.example`) (I5, M4):**
+   - Parse `env.ALLOWED_ORIGINS` (comma-separated exact origins, trimmed, empty entries ignored).
+   - When `ALLOWED_ORIGINS` is unset or empty, **all** browser `Origin` headers are denied (no `Access-Control-Allow-Origin`).
+   - Requests without an `Origin` header (native mobile clients, server-to-server) proceed normally.
+   - Requests with an `Origin` header receive `Access-Control-Allow-Origin: <origin>` and `Vary: Origin` **only** if `<origin>` is an exact match in `ALLOWED_ORIGINS`; otherwise no `Access-Control-Allow-Origin` header is emitted.
+   - `credentials: false`, `allowHeaders: ['Content-Type', 'Authorization']` (removing `X-Requested-With` and `ngrok-skip-browser-warning` — note: breaks legacy ngrok browser-warning bypass in dev).
+   - Security headers applied on **all** responses (including `204` preflight, `404`, and `500`):
+     - `X-Content-Type-Options: nosniff`
+     - `X-Frame-Options: DENY`
+     - `Referrer-Policy: no-referrer`
+   - `Cache-Control: no-store` applied on `/auth/*`, `/resumen/*`, and `/transacciones/exportar` responses (M4).
+   - Update `src/types/env.d.ts`, add `.dev.vars.example`, and configure test bindings in `vitest.config.ts` (reserving `OWNER_EMAIL` exclusively for S5 tests — M6, and adding a separate un-migrated `migrationTestDB` D1 database for S7).
+
+### Out of Scope
+- Mobile app client changes (`finance-app` P1.2 & P1.3).
+- Password reset / email delivery (tracked for future enhancement).
+- Custom domain / Cloudflare Zone onboarding (native `[[ratelimits]]` covers `*.workers.dev` directly).
+- Applying migrations or setting secrets on production (`misfinanzas-db` / `wrangler secret put`) — strictly human-executed per the rollout runbook in §3.
+
+## 2. Acceptance Criteria
+
+- **S1 — Auth Lifecycle & Rate Limiting (Register, Login, Me, Logout, Logout-All, 429):**
+  - *Given* a clean migrated D1 database with `JWT_SECRET` (>= 32 chars),
+  - *When* `POST /auth/register` is called with valid `{ email, password, nombre }`,
+  - *Then* it returns `201` with `{ data: { usuario: { id, email, nombre, creado_en }, access_token, refresh_token, expires_in: 900 } }` (no `password_hash`), stores `pbkdf2_sha256$100000$...` in `usuarios`, and stores only SHA-256 `token_hash` in `refresh_tokens`.
+  - *When* `POST /auth/register` is called again with the same email (any case, or concurrently via `Promise.all`), duplicate registration returns `409` `{ error: 'El email ya esta registrado.' }`.
+  - *When* `POST /auth/login` is called with valid credentials, it returns `200` with tokens; with wrong password or unknown email, both return `401` `{ error: 'Credenciales invalidas.' }`.
+  - *When* `GET /auth/me` is called with Bearer token, it returns `200` `{ data: { id, email, nombre, creado_en } }`.
+  - *When* `POST /auth/logout` is called with `{ refresh_token }`, it returns `200` `{ data: { ok: true } }` and subsequent `POST /auth/refresh` returns `401`.
+  - *When* `POST /auth/logout-all` is called with Bearer token, all active refresh tokens for that user are revoked (`401` on refresh; existing access tokens expire naturally within `<= 900s`).
+  - *When* tested via `app.request(path, init, { ...env, AUTH_RATE_LIMITER: { limit: async () => ({ success: false }) } as unknown as RateLimit })` on `POST /auth/login`, `POST /auth/register`, and `POST /auth/refresh`, each returns `429` `{ error: 'Demasiadas solicitudes. Intenta nuevamente en un minuto.' }` with `Retry-After: 60`.
+
+- **S2 — Refresh Token Rotation, Concurrency Grace Window, Absolute Lifetime & Reuse Detection (I4):**
+  - *Given* a logged-in user with `refresh_token_1`,
+  - *When* `POST /auth/refresh` is called with `refresh_token_1`, it returns `200` with a new `access_token` and `refresh_token_2`, and marks `refresh_token_1` revoked.
+  - *When* two concurrent `POST /auth/refresh` requests are fired via `Promise.all` with the same valid token, **exactly one** returns `200` (with `refresh_token_2`) and the other returns `401`, **AND** `refresh_token_2` still succeeds on a subsequent `POST /auth/refresh` (10s grace window prevents accidental mobile-retry logout).
+  - *When* an already-revoked token is backdated in D1 via `UPDATE refresh_tokens SET revocado_en = datetime('now', '-15 seconds')` (`>= 10s` old) and replayed to `POST /auth/refresh`, it returns `401` **AND** revokes the entire `familia_id` (so the active `refresh_token_2` also fails with `401`).
+  - *When* a refresh token's `familia_creado_en` is backdated in D1 via `UPDATE refresh_tokens SET familia_creado_en = datetime('now', '-91 days')`, `POST /auth/refresh` returns `401` even if `expira_en` is in the future.
+
+- **S3 — Deny-by-Default Route Protection (B4, I3, M1):**
+  - *Given* every real protected route:
+    - `GET /auth/me`, `POST /auth/logout-all`
+    - `GET /categorias`
+    - `GET /periodos`, `GET /periodos/actual`, `GET /periodos/1`, `POST /periodos`, `PATCH /periodos/1`
+    - `GET /gastos`, `GET /gastos/`, `GET /gastos/1`, `POST /gastos`, `PUT /gastos/1`, `PATCH /gastos/1`, `DELETE /gastos/1`
+    - `GET /ingresos`, `GET /ingresos/1`, `POST /ingresos`, `PATCH /ingresos/1`, `DELETE /ingresos/1`
+    - `GET /ahorros`, `GET /ahorros/1`, `POST /ahorros`, `PATCH /ahorros/1`, `DELETE /ahorros/1`
+    - `GET /presupuestos`, `POST /presupuestos`, `PATCH /presupuestos/1`, `DELETE /presupuestos/1`
+    - `GET /resumen/1`, `GET /resumen/1/comparativa`
+    - `GET /transacciones/exportar?periodo_id=1`
+  - *When* called without `Authorization`, with a malformed header, with an expired JWT, with a JWT missing `exp`/`iat`, with wrong `iss`/`aud`, with a wrong secret, or with `alg: none`,
+  - *Then* every single route returns `401` `{ error: 'No autorizado.' }`.
+  - *When* `GET /health` or `HEAD /health` is called without `Authorization`, it returns `200`.
+
+- **S4 — Strict Multi-User Isolation (Zero IDOR on Exact Route Matrix) (B3, B4, I1):**
+  - *Given* User A and User B both registered and authenticated:
+  - Both User A and User B can create `(mes: 5, anio: 2026)` with `201`.
+  - User A creates a `periodo` (April & May), `gasto`, `ingreso`, `ahorro`, and `presupuesto` in May. User B creates only a May period.
+  - *Then* User B receives `200 { data: [] }` on `GET /gastos?periodo_id=<A_may>`, `GET /ingresos?periodo_id=<A_may>`, `GET /ahorros?periodo_id=<A_may>`, and `GET /presupuestos?periodo_id=<A_may>`.
+  - *And* User B receives `404` with the **resource-specific error message** (never `'Ruta no encontrada.'`) on every real cross-tenant mutation/read:
+    - `GET /periodos/<A_may>`, `PATCH /periodos/<A_may>` → `404` `'Periodo no encontrado.'`
+    - `POST /gastos`, `POST /ingresos`, `POST /ahorros`, `POST /presupuestos` with `periodo_id: <A_may>` → `404` `'Periodo no encontrado.'`
+    - `GET /gastos/<A_g>`, `PUT /gastos/<A_g>`, `PATCH /gastos/<A_g>`, `DELETE /gastos/<A_g>` → `404` `'Gasto no encontrado.'`
+    - `PUT /gastos/<B_g>` or `PATCH /gastos/<B_g>` trying to move User B's gasto to `periodo_id: <A_may>` → `404` `'Periodo no encontrado.'` (record remains in User B's period)
+    - `GET /ingresos/<A_i>`, `PATCH /ingresos/<A_i>`, `DELETE /ingresos/<A_i>` → `404` `'Ingreso no encontrado.'`
+    - `GET /ahorros/<A_a>`, `PATCH /ahorros/<A_a>`, `DELETE /ahorros/<A_a>` → `404` `'Ahorro no encontrado.'`
+    - `PATCH /presupuestos/<A_p>`, `DELETE /presupuestos/<A_p>` → `404` `'Presupuesto no encontrado.'`
+    - `GET /resumen/<A_may>`, `GET /resumen/<A_may>/comparativa`, `GET /transacciones/exportar?periodo_id=<A_may>` → `404` `'Periodo no encontrado.'`
+  - *And* User B's `GET /resumen/<B_may>/comparativa` returns `periodo_anterior.id === 0` and zero totals (does NOT leak User A's April period — B3).
+  - *And* User B's `GET /periodos/actual` rollover calculates `dinero_inicial` strictly from User B's own previous period (never User A's — B3).
+
+- **S5 — Protected Production Backfill via `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN` (B2):**
+  - *Given* pre-existing legacy rows in `periodos` (`usuario_id IS NULL`) with child `gastos`/`ingresos`/`ahorros`/`presupuestos`, `env.OWNER_EMAIL = 'owner@example.com'`, and `env.OWNER_CLAIM_TOKEN = 'secret-claim-token'`:
+  - *When* `other@example.com` registers and queries `GET /periodos`, it sees `[]` and legacy periods remain `usuario_id IS NULL`.
+  - *When* someone attempts `POST /auth/register` with `owner@example.com` and missing or wrong `claim_token`, it returns `403` `{ error: 'Token de reclamacion invalido.' }` (checked before duplicate-email `409`) and neither creates the user nor claims any periods.
+  - *When* `Owner@Example.com` registers with the valid `claim_token`, it returns `201`, atomically assigns all legacy `periodos WHERE usuario_id IS NULL` to that user, and `GET /periodos` + `GET /resumen/:id` return all legacy data intact.
+
+- **S6 — CORS Allowlist, Preflight & Security Headers (I5, M4):**
+  - *Given* `ALLOWED_ORIGINS = 'https://app.misfinanzas.com,http://localhost:8081'`:
+  - `OPTIONS /gastos` with `Origin: https://app.misfinanzas.com` and `Access-Control-Request-Method: POST` → `204` with `Access-Control-Allow-Origin: https://app.misfinanzas.com`, `Vary: Origin`, security headers, and NO `401` and NO `Access-Control-Allow-Credentials: true`.
+  - `OPTIONS /gastos` with `Origin: https://evil.example.com` → `204` without `Access-Control-Allow-Origin`, with security headers.
+  - `GET /health` with `Origin: https://evil.example.com` → `200` without `Access-Control-Allow-Origin`.
+  - `GET /health` with `ALLOWED_ORIGINS` unset/empty and `Origin: https://app.misfinanzas.com` → no `Access-Control-Allow-Origin`.
+  - `GET /health` without `Origin` → `200` without wildcard credentialed header.
+  - Security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`) are present on `200`, `204` preflight, `404`, and `500` responses; `Cache-Control: no-store` is present on `/auth/*`, `/resumen/*`, and `/transacciones/exportar`.
+
+- **S7 — Falsifiable Migration Survival Test & Seed Compatibility (B1):**
+  - *Given* a dedicated un-migrated D1 database binding `migrationTestDB` configured in `vitest.config.ts` (NOT touched by `tests/helpers/setup.ts`),
+  - *When* `tests/migration-survival.test.ts` applies `TEST_MIGRATIONS.slice(0, 2)` (`0000` + `0001`), inserts rows into `periodos`, `gastos`, `ingresos`, `ahorros`, and `presupuestos`, and then applies `TEST_MIGRATIONS.slice(2)` (`0002`),
+  - *Then* every pre-existing row in all 5 tables survives with identical `id` and values (`periodos.usuario_id IS NULL`), `PRAGMA foreign_key_check` returns `0` rows, `sqlite_sequence` high-water marks are `>= MAX(id)`, deleting a `periodo` still cascades to child rows, normalized `sqlite_master` table and index definitions from `src/db/schema.sql` match the migrated schema, and `tests/seed-scripts.test.ts` passes.
+
+- **S8 — Full Quality Gate Passes:**
+  - *When* running `make fmt && make lint && make test && make scan && WRANGLER_SEND_METRICS=false make build`,
+  - *Then* all commands exit `0` with zero errors/warnings and zero high/critical SCA advisories.
+
+## 3. Risks, Mitigations & Production Rollout Runbook
+
+- **D1 migration `ON DELETE CASCADE` hazard (B1):** Solved by backup → rebuild → restore inside `0002` and proved falsifiably by S7 on a dedicated un-migrated `migrationTestDB` D1 binding.
+- **Workers CPU budget & brute-force protection (I6):** PBKDF2-SHA256 at `100_000` iterations requires Workers Paid plan CPU limits (Free plan's 10ms limit can fail with 1102). Native `[[ratelimits]]` (`AUTH_RATE_LIMITER`) protects `/auth/login`, `/auth/register`, and `/auth/refresh` on `*.workers.dev` without requiring a custom zone. Confirm Workers Paid plan before production deploy.
+- **Ordered Production Rollout Runbook (I7, human-executed):**
+  1. **(Ask First — human-executed)** Export a copy of production data (`npx wrangler d1 export misfinanzas-db --remote`), load it into `--env preview`, apply `migrations/0002_add_auth_multiuser.sql`, and verify row counts + `PRAGMA foreign_key_check`.
+  2. Confirm the Cloudflare account is on Workers Paid plan (for PBKDF2 100k CPU budget and `[[ratelimits]]`).
+  3. Capture a D1 Time Travel bookmark on `misfinanzas-db` before touching production.
+  4. Set production secrets via `wrangler secret put`: `JWT_SECRET` (>= 32 random chars), `OWNER_EMAIL`, `OWNER_CLAIM_TOKEN`, and `ALLOWED_ORIGINS` (if any web client is needed).
+  5. Apply `0002` to `misfinanzas-db` (`npx wrangler d1 migrations apply misfinanzas-db --remote`) and immediately deploy `finance-api` **coordinated with `finance-app` P1.2** (the partial unique index `idx_periodos_legacy_mes_anio` protects the brief window between migration and deploy).
+  6. Owner registers with `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN` to claim all legacy periods; verify data in `GET /periodos` and `GET /resumen/:id`; then delete `OWNER_CLAIM_TOKEN` and `OWNER_EMAIL` secrets (`wrangler secret delete`).
+- **Rollback path (I7):**
+  - Code rollback via `git revert` + redeploy is safe **only while the owner is the sole registered user** (the old unauthenticated Worker remains compatible with nullable `usuario_id`).
+  - **Once a second user has registered, NEVER roll back to the unauthenticated Worker** (it would expose all users' data and cross-leak `WHERE mes = ? AND anio = ?` periods); instead roll forward with a fix or take the Worker offline for maintenance.
+  - Rolling back the schema itself requires restoring the D1 Time Travel bookmark (which drops all writes made after the bookmark).

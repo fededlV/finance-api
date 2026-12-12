@@ -13,5 +13,7 @@ beforeEach(async () => {
     env.financeDB.prepare('DELETE FROM ingresos'),
     env.financeDB.prepare('DELETE FROM gastos'),
     env.financeDB.prepare('DELETE FROM periodos'),
+    env.financeDB.prepare('DELETE FROM refresh_tokens'),
+    env.financeDB.prepare('DELETE FROM usuarios'),
   ]);
 });

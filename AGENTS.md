@@ -90,7 +90,7 @@ src/types/env.d.ts
 Changes MUST preserve these unless an approved spec says otherwise:
 
 1. **Money is integer cents.** Every amount (`monto`, `dinero_inicial`, `monto_limite`) is an `INTEGER` in D1 and an integer in Zod (`z.number().int().positive()`). `$1.250,50` → `125050`. Never introduce floats for stored amounts. `tipo_cambio_usd` is the only `REAL` value.
-2. **Everything hangs from a period.** `gastos`, `ingresos`, `ahorros` and `presupuestos` reference `periodos(id)` with `ON DELETE CASCADE`. A period is unique per `(mes, anio)`.
+2. **Everything hangs from a period (scoped per user).** `gastos`, `ingresos`, `ahorros` and `presupuestos` reference `periodos(id)` with `ON DELETE CASCADE`, and `periodos` references `usuarios(id)` with `ON DELETE CASCADE`. A period is unique per `(usuario_id, mes, anio)`. Referencing a foreign or non-existent `periodo_id` on child resources returns `404` (`'Periodo no encontrado.'`).
 3. **Balance formula** (`resumen.service.ts`): `total_ingresado = dinero_inicial + SUM(ingresos)`; `saldo_disponible = total_ingresado - SUM(gastos) - SUM(ahorros ARS)`. USD savings never affect the ARS balance.
 4. **One budget per category per period** (`UNIQUE(periodo_id, categoria_id)`). `POST /presupuestos` on an existing pair returns `409`; change a limit with `PATCH /presupuestos/:id`.
 5. **Current period uses UTC** month/year (`getUTCMonth`), and `GET /periodos/actual` auto-creates it.
@@ -99,11 +99,12 @@ Changes MUST preserve these unless an approved spec says otherwise:
 
 ## Structure
 
-- `src/index.ts`: Hono app, CORS, route mounting, `/health`, global error handler.
-- `src/routes/`: One Hono router per resource (`categorias`, `periodos`, `gastos`, `ingresos`, `ahorros`, `presupuestos`, `resumen`, `transacciones`).
-- `src/services/`: D1 queries and business rules per resource; `resumen.service.ts` holds aggregations and export data.
-- `src/schemas/`: Zod request schemas (`create*`, `put*`, `patch*`).
-- `src/middlewares/`: `validateBody` and `AppError` + `errorHandler`.
+- `src/index.ts`: Hono app, outermost security headers, `ALLOWED_ORIGINS` CORS allowlist, deny-by-default `requireAuth`, route mounting, `/health`, global error handler.
+- `src/routes/`: One Hono router per resource (`auth`, `categorias`, `periodos`, `gastos`, `ingresos`, `ahorros`, `presupuestos`, `resumen`, `transacciones`).
+- `src/services/`: D1 queries and business rules per resource (all domain queries scoped by `usuario_id`); `auth.service.ts` owns multi-user auth/refresh rotation; `resumen.service.ts` holds aggregations and export data.
+- `src/schemas/`: Zod request schemas (`auth`, `create*`, `put*`, `patch*`).
+- `src/middlewares/`: `requireAuth`, `validateBody`, and `AppError` + `errorHandler`.
+- `src/utils/`: `crypto.ts` (PBKDF2-SHA256 100k, `HS256` JWT, opaque refresh tokens) and `xlsx.ts`.
 - `src/types/`: Worker `Env` bindings and domain models.
 - `migrations/`: D1 migrations (**source of truth** for the schema, applied in order).
 - `src/db/schema.sql`: Synchronized full schema reference snapshot (must stay in sync with `migrations/`; bootstrap DBs via `wrangler d1 migrations apply`, not `d1 execute`).

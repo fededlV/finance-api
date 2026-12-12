@@ -1,25 +1,32 @@
 import { SELF } from 'cloudflare:test';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-
-const jsonHeaders = { 'Content-Type': 'application/json' };
+import { registerTestUser } from './helpers/auth';
 
 describe('GET /transacciones/exportar', () => {
   it('returns 400 when periodo_id is missing or invalid', async () => {
-    const missing = await SELF.fetch('http://example.com/transacciones/exportar');
+    const { authHeaders } = await registerTestUser();
+    const missing = await SELF.fetch('http://example.com/transacciones/exportar', {
+      headers: authHeaders,
+    });
     expect(missing.status).toBe(400);
     expect(await missing.json()).toEqual({ error: 'periodo_id es requerido.' });
 
-    const invalid = await SELF.fetch('http://example.com/transacciones/exportar?periodo_id=abc');
+    const invalid = await SELF.fetch('http://example.com/transacciones/exportar?periodo_id=abc', {
+      headers: authHeaders,
+    });
     expect(invalid.status).toBe(400);
     expect(await invalid.json()).toEqual({ error: 'periodo_id invalido.' });
 
-    const zero = await SELF.fetch('http://example.com/transacciones/exportar?periodo_id=0');
+    const zero = await SELF.fetch('http://example.com/transacciones/exportar?periodo_id=0', {
+      headers: authHeaders,
+    });
     expect(zero.status).toBe(400);
     expect(await zero.json()).toEqual({ error: 'periodo_id invalido.' });
   });
 
   it('exports a valid 3-sheet OOXML workbook with formatted amounts and XML escaping', async () => {
+    const { authHeaders, jsonHeaders } = await registerTestUser();
     const periodRes = await SELF.fetch('http://example.com/periodos', {
       method: 'POST',
       headers: jsonHeaders,
@@ -67,6 +74,7 @@ describe('GET /transacciones/exportar', () => {
 
     const res = await SELF.fetch(
       `http://example.com/transacciones/exportar?periodo_id=${periodo.id}`,
+      { headers: authHeaders },
     );
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe(

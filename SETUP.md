@@ -47,6 +47,16 @@ npx wrangler d1 create misfinanzas-db-local
 
 Completar IDs en [wrangler.toml](wrangler.toml) usando los valores devueltos por `wrangler d1 create`.
 
+## Variables y secretos de autenticación
+
+Copiar `.dev.vars.example` a `.dev.vars` (nunca commitear `.dev.vars`) para desarrollo local:
+
+- `JWT_SECRET`: secreto aleatorio de al menos 32 caracteres (`HS256`).
+- `ALLOWED_ORIGINS`: lista opcional separada por comas de orígenes web permitidos (vacío rechaza todos los orígenes web; los clientes móviles nativos sin `Origin` funcionan normalmente).
+- `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN`: secretos temporales de un solo uso para reclamar períodos legacy en producción durante el rollout inicial (borrar con `wrangler secret delete` una vez reclamados).
+
+En preview/producción configurar con `npx wrangler secret put <NOMBRE>` (y verificar que la cuenta esté en **Workers Paid** para el presupuesto de CPU de PBKDF2 100k y `[[ratelimits]]`).
+
 ## Aplicar migraciones de schema
 
 El schema de D1 está versionado en [migrations/](migrations) (`src/db/schema.sql` es un snapshot sincronizado de referencia; no inicializar la base directamente desde el snapshot porque saltea la tabla `d1_migrations`).

@@ -16,26 +16,32 @@ const getLastRowId = (result: D1Result<unknown>): number | null => {
   return typeof maybeMeta?.last_row_id === 'number' ? maybeMeta.last_row_id : null;
 };
 
-export const listPeriodos = async (db: D1Database): Promise<Periodo[]> => {
+export const listPeriodos = async (db: D1Database, usuarioId: number): Promise<Periodo[]> => {
   const result = await db
     .prepare(
       `SELECT id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en
        FROM periodos
+       WHERE usuario_id = ?
        ORDER BY anio DESC, mes DESC`,
     )
+    .bind(usuarioId)
     .all<Periodo>();
 
   return result.results;
 };
 
-export const getPeriodoById = async (db: D1Database, id: number): Promise<Periodo> => {
+export const getPeriodoById = async (
+  db: D1Database,
+  id: number,
+  usuarioId: number,
+): Promise<Periodo> => {
   const periodo = await db
     .prepare(
       `SELECT id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en
        FROM periodos
-       WHERE id = ?`,
+       WHERE id = ? AND usuario_id = ?`,
     )
-    .bind(id)
+    .bind(id, usuarioId)
     .first<Periodo>();
 
   if (!periodo) {
@@ -45,7 +51,10 @@ export const getPeriodoById = async (db: D1Database, id: number): Promise<Period
   return periodo;
 };
 
-export const getOrCreatePeriodoActual = async (db: D1Database): Promise<Periodo> => {
+export const getOrCreatePeriodoActual = async (
+  db: D1Database,
+  usuarioId: number,
+): Promise<Periodo> => {
   const now = new Date();
   const mes = now.getUTCMonth() + 1;
   const anio = now.getUTCFullYear();
@@ -54,24 +63,26 @@ export const getOrCreatePeriodoActual = async (db: D1Database): Promise<Periodo>
     .prepare(
       `SELECT id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en
        FROM periodos
-       WHERE mes = ? AND anio = ?`,
+       WHERE usuario_id = ? AND mes = ? AND anio = ?`,
     )
-    .bind(mes, anio)
+    .bind(usuarioId, mes, anio)
     .first<Periodo>();
 
   if (existing) {
     return existing;
   }
 
-  // Automated Rollover Logic
+  // Automated Rollover Logic (scoped to current user)
   let dineroInicial = 0;
   const lastPeriod = await db
     .prepare(
       `SELECT id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en
        FROM periodos
+       WHERE usuario_id = ?
        ORDER BY anio DESC, mes DESC
        LIMIT 1`,
     )
+    .bind(usuarioId)
     .first<Periodo>();
 
   if (lastPeriod) {
@@ -103,10 +114,10 @@ export const getOrCreatePeriodoActual = async (db: D1Database): Promise<Periodo>
   try {
     await db
       .prepare(
-        `INSERT INTO periodos (mes, anio, dinero_inicial, tipo_cambio_usd)
-         VALUES (?, ?, ?, NULL)`,
+        `INSERT INTO periodos (usuario_id, mes, anio, dinero_inicial, tipo_cambio_usd)
+         VALUES (?, ?, ?, ?, NULL)`,
       )
-      .bind(mes, anio, dineroInicial)
+      .bind(usuarioId, mes, anio, dineroInicial)
       .run();
   } catch (error: unknown) {
     if (isUniqueConstraintError(error)) {
@@ -114,9 +125,9 @@ export const getOrCreatePeriodoActual = async (db: D1Database): Promise<Periodo>
         .prepare(
           `SELECT id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en
            FROM periodos
-           WHERE mes = ? AND anio = ?`,
+           WHERE usuario_id = ? AND mes = ? AND anio = ?`,
         )
-        .bind(mes, anio)
+        .bind(usuarioId, mes, anio)
         .first<Periodo>();
 
       if (concurrent) {
@@ -131,9 +142,9 @@ export const getOrCreatePeriodoActual = async (db: D1Database): Promise<Periodo>
     .prepare(
       `SELECT id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en
        FROM periodos
-       WHERE mes = ? AND anio = ?`,
+       WHERE usuario_id = ? AND mes = ? AND anio = ?`,
     )
-    .bind(mes, anio)
+    .bind(usuarioId, mes, anio)
     .first<Periodo>();
 
   if (!created) {
@@ -146,14 +157,15 @@ export const getOrCreatePeriodoActual = async (db: D1Database): Promise<Periodo>
 export const createPeriodo = async (
   db: D1Database,
   input: CreatePeriodoInput,
+  usuarioId: number,
 ): Promise<Periodo> => {
   try {
     const insertResult = await db
       .prepare(
-        `INSERT INTO periodos (mes, anio, dinero_inicial, tipo_cambio_usd)
-         VALUES (?, ?, ?, ?)`,
+        `INSERT INTO periodos (usuario_id, mes, anio, dinero_inicial, tipo_cambio_usd)
+         VALUES (?, ?, ?, ?, ?)`,
       )
-      .bind(input.mes, input.anio, input.dinero_inicial, input.tipo_cambio_usd ?? null)
+      .bind(usuarioId, input.mes, input.anio, input.dinero_inicial, input.tipo_cambio_usd ?? null)
       .run();
 
     const rowId = getLastRowId(insertResult);
@@ -162,7 +174,7 @@ export const createPeriodo = async (
       throw new AppError('No se pudo crear el periodo.', 500);
     }
 
-    return getPeriodoById(db, rowId);
+    return getPeriodoById(db, rowId, usuarioId);
   } catch (error: unknown) {
     if (isUniqueConstraintError(error)) {
       throw new AppError('Ya existe un periodo para ese mes y anio.', 409);
@@ -176,6 +188,7 @@ export const patchPeriodo = async (
   db: D1Database,
   id: number,
   input: PatchPeriodoInput,
+  usuarioId: number,
 ): Promise<Periodo> => {
   const updates: string[] = [];
   const params: Array<number | null> = [];
@@ -194,10 +207,10 @@ export const patchPeriodo = async (
     throw new AppError('No hay campos para actualizar.', 400);
   }
 
-  params.push(id);
+  params.push(id, usuarioId);
 
   const result = await db
-    .prepare(`UPDATE periodos SET ${updates.join(', ')} WHERE id = ?`)
+    .prepare(`UPDATE periodos SET ${updates.join(', ')} WHERE id = ? AND usuario_id = ?`)
     .bind(...params)
     .run();
 
@@ -205,5 +218,5 @@ export const patchPeriodo = async (
     throw new AppError('Periodo no encontrado.', 404);
   }
 
-  return getPeriodoById(db, id);
+  return getPeriodoById(db, id, usuarioId);
 };

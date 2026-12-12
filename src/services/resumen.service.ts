@@ -32,14 +32,14 @@ const calcPercentageChange = (current: number, previous: number): number => {
   return round2(((current - previous) / previous) * 100);
 };
 
-const getPeriodById = async (db: D1Database, id: number): Promise<Periodo> => {
+const getPeriodById = async (db: D1Database, id: number, usuarioId: number): Promise<Periodo> => {
   const period = await db
     .prepare(
       `SELECT id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en
        FROM periodos
-       WHERE id = ?`,
+       WHERE id = ? AND usuario_id = ?`,
     )
-    .bind(id)
+    .bind(id, usuarioId)
     .first<Periodo>();
 
   if (!period) {
@@ -76,8 +76,9 @@ const getTotalsForPeriod = async (
 export const getResumenPeriodo = async (
   db: D1Database,
   periodoId: number,
+  usuarioId: number,
 ): Promise<ResumenPeriodo> => {
-  const periodo = await getPeriodById(db, periodoId);
+  const periodo = await getPeriodById(db, periodoId, usuarioId);
 
   const [
     ingresosTotalResult,
@@ -207,8 +208,9 @@ export const getResumenPeriodo = async (
 export const getComparativaPeriodo = async (
   db: D1Database,
   periodoId: number,
+  usuarioId: number,
 ): Promise<ComparativaResumen> => {
-  const actual = await getPeriodById(db, periodoId);
+  const actual = await getPeriodById(db, periodoId, usuarioId);
 
   const prevMes = actual.mes === 1 ? 12 : actual.mes - 1;
   const prevAnio = actual.mes === 1 ? actual.anio - 1 : actual.anio;
@@ -217,9 +219,9 @@ export const getComparativaPeriodo = async (
     .prepare(
       `SELECT id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en
        FROM periodos
-       WHERE mes = ? AND anio = ?`,
+       WHERE usuario_id = ? AND mes = ? AND anio = ?`,
     )
-    .bind(prevMes, prevAnio)
+    .bind(usuarioId, prevMes, prevAnio)
     .first<Periodo>();
 
   const currentTotals = await getTotalsForPeriod(db, actual.id);
@@ -271,9 +273,13 @@ export interface ExportData {
   }>;
 }
 
-export const getExportData = async (db: D1Database, periodoId: number): Promise<ExportData> => {
-  // Validate period exists
-  await getPeriodById(db, periodoId);
+export const getExportData = async (
+  db: D1Database,
+  periodoId: number,
+  usuarioId: number,
+): Promise<ExportData> => {
+  // Validate period exists and belongs to current user
+  await getPeriodById(db, periodoId, usuarioId);
 
   const [gastosResult, ingresosResult, ahorrosResult] = await db.batch([
     db

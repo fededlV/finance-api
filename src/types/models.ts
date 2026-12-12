@@ -1,3 +1,15 @@
+export interface UsuarioPublico {
+  id: number;
+  email: string;
+  nombre: string;
+  creado_en: string;
+}
+
+export interface Usuario extends UsuarioPublico {
+  password_hash: string;
+  modificado_en: string | null;
+}
+
 export interface Categoria {
   id: number;
   nombre: string;
@@ -7,6 +19,7 @@ export interface Categoria {
 
 export interface Periodo {
   id: number;
+  usuario_id?: number | null;
   mes: number;
   anio: number;
   dinero_inicial: number;

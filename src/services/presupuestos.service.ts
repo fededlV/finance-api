@@ -19,21 +19,39 @@ const getChangedRows = (result: D1Result<unknown>): number => {
   return maybeMeta?.changes ?? 0;
 };
 
+const assertPeriodOwned = async (
+  db: D1Database,
+  periodoId: number,
+  usuarioId: number,
+): Promise<void> => {
+  const row = await db
+    .prepare('SELECT id FROM periodos WHERE id = ? AND usuario_id = ?')
+    .bind(periodoId, usuarioId)
+    .first<{ id: number }>();
+
+  if (!row) {
+    throw new AppError('Periodo no encontrado.', 404);
+  }
+};
+
 export const listPresupuestos = async (
   db: D1Database,
+  usuarioId: number,
   periodoId?: number,
 ): Promise<Presupuesto[]> => {
-  let sql = `SELECT id, periodo_id, categoria_id, monto_limite
-             FROM presupuestos`;
+  let sql = `SELECT pr.id, pr.periodo_id, pr.categoria_id, pr.monto_limite
+             FROM presupuestos pr
+             JOIN periodos p ON pr.periodo_id = p.id
+             WHERE p.usuario_id = ?`;
 
-  const params: number[] = [];
+  const params: number[] = [usuarioId];
 
   if (periodoId !== undefined) {
-    sql += ' WHERE periodo_id = ?';
+    sql += ' AND pr.periodo_id = ?';
     params.push(periodoId);
   }
 
-  sql += ' ORDER BY id DESC';
+  sql += ' ORDER BY pr.id DESC';
 
   const result = await db
     .prepare(sql)
@@ -43,14 +61,19 @@ export const listPresupuestos = async (
   return result.results;
 };
 
-export const getPresupuestoById = async (db: D1Database, id: number): Promise<Presupuesto> => {
+export const getPresupuestoById = async (
+  db: D1Database,
+  id: number,
+  usuarioId: number,
+): Promise<Presupuesto> => {
   const presupuesto = await db
     .prepare(
-      `SELECT id, periodo_id, categoria_id, monto_limite
-       FROM presupuestos
-       WHERE id = ?`,
+      `SELECT pr.id, pr.periodo_id, pr.categoria_id, pr.monto_limite
+       FROM presupuestos pr
+       JOIN periodos p ON pr.periodo_id = p.id
+       WHERE pr.id = ? AND p.usuario_id = ?`,
     )
-    .bind(id)
+    .bind(id, usuarioId)
     .first<Presupuesto>();
 
   if (!presupuesto) {
@@ -63,7 +86,10 @@ export const getPresupuestoById = async (db: D1Database, id: number): Promise<Pr
 export const createOrReplacePresupuesto = async (
   db: D1Database,
   input: CreatePresupuestoInput,
+  usuarioId: number,
 ): Promise<Presupuesto> => {
+  await assertPeriodOwned(db, input.periodo_id, usuarioId);
+
   try {
     await db
       .prepare(
@@ -75,11 +101,12 @@ export const createOrReplacePresupuesto = async (
 
     const presupuesto = await db
       .prepare(
-        `SELECT id, periodo_id, categoria_id, monto_limite
-         FROM presupuestos
-         WHERE periodo_id = ? AND categoria_id = ?`,
+        `SELECT pr.id, pr.periodo_id, pr.categoria_id, pr.monto_limite
+         FROM presupuestos pr
+         JOIN periodos p ON pr.periodo_id = p.id
+         WHERE pr.periodo_id = ? AND pr.categoria_id = ? AND p.usuario_id = ?`,
       )
-      .bind(input.periodo_id, input.categoria_id)
+      .bind(input.periodo_id, input.categoria_id, usuarioId)
       .first<Presupuesto>();
 
     if (!presupuesto) {
@@ -108,18 +135,21 @@ export const patchPresupuesto = async (
   db: D1Database,
   id: number,
   input: PatchPresupuestoInput,
+  usuarioId: number,
 ): Promise<Presupuesto> => {
   try {
     const result = await db
-      .prepare('UPDATE presupuestos SET monto_limite = ? WHERE id = ?')
-      .bind(input.monto_limite, id)
+      .prepare(
+        'UPDATE presupuestos SET monto_limite = ? WHERE id = ? AND periodo_id IN (SELECT id FROM periodos WHERE usuario_id = ?)',
+      )
+      .bind(input.monto_limite, id, usuarioId)
       .run();
 
     if (getChangedRows(result) === 0) {
       throw new AppError('Presupuesto no encontrado.', 404);
     }
 
-    return getPresupuestoById(db, id);
+    return getPresupuestoById(db, id, usuarioId);
   } catch (error: unknown) {
     if (error instanceof AppError) {
       throw error;
@@ -133,8 +163,17 @@ export const patchPresupuesto = async (
   }
 };
 
-export const deletePresupuesto = async (db: D1Database, id: number): Promise<void> => {
-  const result = await db.prepare('DELETE FROM presupuestos WHERE id = ?').bind(id).run();
+export const deletePresupuesto = async (
+  db: D1Database,
+  id: number,
+  usuarioId: number,
+): Promise<void> => {
+  const result = await db
+    .prepare(
+      'DELETE FROM presupuestos WHERE id = ? AND periodo_id IN (SELECT id FROM periodos WHERE usuario_id = ?)',
+    )
+    .bind(id, usuarioId)
+    .run();
 
   if (getChangedRows(result) === 0) {
     throw new AppError('Presupuesto no encontrado.', 404);
