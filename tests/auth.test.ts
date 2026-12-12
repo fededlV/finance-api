@@ -230,6 +230,11 @@ describe('Auth lifecycle, refresh rotation, rate limiting & owner backfill (S1, 
       claim_token: 'wrong-token',
     });
     expect(badToken.status).toBe(403);
+    const ownerRowBefore = await env.financeDB
+      .prepare('SELECT id FROM usuarios WHERE email = ?')
+      .bind('owner-reserved@example.com')
+      .first();
+    expect(ownerRowBefore).toBeNull();
 
     // Owner email with valid claim_token -> 201 and claims legacy period atomically
     const ownerRes = await postJson('/auth/register', {
@@ -239,12 +244,35 @@ describe('Auth lifecycle, refresh rotation, rate limiting & owner backfill (S1, 
       claim_token: 'owner-claim-secret-token-2026',
     });
     expect(ownerRes.status).toBe(201);
-    const ownerId = ((await ownerRes.json()) as { data: { usuario: { id: number } } }).data.usuario
-      .id;
+    const ownerBody = (await ownerRes.json()) as {
+      data: { usuario: { id: number }; access_token: string };
+    };
+    const ownerId = ownerBody.data.usuario.id;
 
     const legacyAfter = await env.financeDB
       .prepare('SELECT usuario_id FROM periodos WHERE id = 50')
       .first<{ usuario_id: number | null }>();
     expect(legacyAfter?.usuario_id).toBe(ownerId);
+
+    // 403 still takes precedence over 409 when owner already exists and claim_token is wrong
+    const retryBadToken = await postJson('/auth/register', {
+      email: 'owner-reserved@example.com',
+      password: 'Password123!',
+      nombre: 'Attacker',
+      claim_token: 'wrong-token',
+    });
+    expect(retryBadToken.status).toBe(403);
+
+    // Claimed legacy data is immediately visible via GET /periodos and GET /resumen/50
+    const ownerAuth = { Authorization: `Bearer ${ownerBody.data.access_token}` };
+    const periodosRes = await SELF.fetch('http://example.com/periodos', { headers: ownerAuth });
+    expect(periodosRes.status).toBe(200);
+    expect(
+      ((await periodosRes.json()) as { data: Array<{ id: number }> }).data.map((p) => p.id),
+    ).toEqual([50]);
+
+    const resumenRes = await SELF.fetch('http://example.com/resumen/50', { headers: ownerAuth });
+    expect(resumenRes.status).toBe(200);
+    expect(((await resumenRes.json()) as { total_ingresado: number }).total_ingresado).toBe(250000);
   });
 });

@@ -1,6 +1,6 @@
 # Handoff: `api-auth-multiuser` (`finance-api`)
 
-- **Current Phase:** Spec-Challenge Passed (`READY FOR APPROVAL`) — Waiting for Human `Status: Approved` (`2026-12-11`)
+- **Current Phase:** Completed & Cross-Vendor Verified (`2026-12-11`)
 - **Risk Tier:** Tier 3 (Critical)
 - **Author Vendor:** Antigravity / Gemini
 - **Reviewer:** Claude Code (`architect/spec-challenge` + `reviewer/adversarial-diff-review`)
@@ -41,7 +41,20 @@
 - `make test` → PASS (Vitest 13 files / 40 tests + `./scripts/test-seed-d1.sh` all guard tests passed)
 - `make scan` → PASS (`total_high_critical: 0`, `baseline_count: 0`, `unlisted: []`, `expired: []`)
 - `WRANGLER_SEND_METRICS=false make build` → PASS (`Total Upload: 942.69 KiB / gzip: 158.35 KiB`, `env.financeDB`, `env.AUTH_RATE_LIMITER (20 requests/60s)`, 0 warnings)
-- Pending `T5` cross-vendor adversarial diff review (`claude`).
+- Cross-vendor Adversarial Diff Review (`T5`, `claude`, `reviewer/adversarial-diff-review@v2`) → **S1–S8 PASS, 0 Critical/High defects, 0 IDOR paths**.
+  - Remediated both doc findings (`GLOSSARY.md` synced with `(usuario_id, mes, anio)` and auth terms; `handoff.md` status/T5 updated) plus non-blocking polish (distinct `namespace_id` `1001`/`1002`/`1003` per env in `wrangler.toml`, strengthened S5 assertions in `tests/auth.test.ts`).
+  - Commit hygiene verified (`<= 400` authored changed lines per implementation slice):
+    - `ccbcd4b` T1a migration + S7 test: `+265 / -8`
+    - `7721dd0` T1b types + crypto: `+361`
+    - `7a1df4c` T2a auth schemas + service: `+312`
+    - `1de950a` T2a `/auth` routes + rate limit + S1/S2/S5 tests: `+358 / -1`
+    - `65c00f3` T2b `requireAuth` + S3 tests: `+323 / -28`
+    - `df92dcf` T3a `periodos` + `resumen` + `exportar` isolation: `+177 / -40`
+    - `ca18539` T3b `gastos` + `ingresos` isolation: `+361 / -62`
+    - `f65695d` T3c `ahorros` + `presupuestos` isolation: `+304 / -51`
+    - `7cd2290` T4 CORS allowlist + security headers: `+161 / -11`
+    - `44bf226` T5 docs sync: `+31 / -10`
+  - Pre-existing `[env.local]` `database_id` equals production in `wrangler.toml` (already tracked as separate Tier 3 follow-up from P0.6 `safe-seed-scripts`).
 
 ## Delegation Sessions
 
@@ -52,6 +65,7 @@
 | T0-R3 | claude | - | e7c5bf85-d71c-4361-a310-d466f945414c | - | 2026-12-11 |
 | T0-R4 | claude | - | 3122f6e5-c5e2-4220-a512-60dd2842f0bd | - | 2026-12-11 |
 | T0-R5 | claude | - | 66a6b4ec-a2c1-4aba-a34c-de6da55ef137 | - | 2026-12-11 |
+| T5 | claude | - | 15313136-ca94-4464-9307-a8db84ff2c10 | - | 2026-12-11 |
 
 ## Prompt Versions
 
@@ -62,3 +76,4 @@
 | T0-R3 | architect/spec-challenge | v1 | Caught R3-B1 (`env.local` 429 in tests) and R3-I1 (`julianday()` timestamps) |
 | T0-R4 | architect/spec-challenge | v1 | Caught R4-B1 (Wrangler non-inherited `ratelimits` warning) + 4 minor SQL/mock items |
 | T0-R5 | architect/spec-challenge | v1 | **READY FOR APPROVAL** (0 Blocking, 0 Important; Wrangler 4.83.0 `--dry-run` verified) |
+| T5 | reviewer/adversarial-diff-review | v2 | S1–S8 PASS, 0 Critical/High defects, 0 IDOR; fixed GLOSSARY, handoff, preview rate-limit namespace, and S5 assertions |
