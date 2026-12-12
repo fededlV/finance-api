@@ -8,6 +8,11 @@ binding = "financeDB"
 database_name = "misfinanzas-db"
 database_id = "945048f6-fccd-4f6a-b15f-f227ffddeeda"
 
+[[ratelimits]]
+name = "AUTH_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
 # ── Preview (deploy de prueba en Cloudflare) ─────────────────────
 [env.preview]
 name = "finance-api-preview"
@@ -17,6 +22,11 @@ binding = "financeDB"
 database_name = "misfinanzas-db-preview"
 database_id = "770a4e65-91d1-4785-9764-a6ad68941417"
 
+[[env.preview.ratelimits]]
+name = "AUTH_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
 # ── Local (tu máquina) ───────────────────────────────────────────
 [env.local]
 name = "finance-api-local"
@@ -25,3 +35,8 @@ name = "finance-api-local"
 binding = "financeDB"
 database_name = "misfinanzas-db-local"
 database_id = "945048f6-fccd-4f6a-b15f-f227ffddeeda"
+
+[[env.local.ratelimits]]
+name = "AUTH_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 100000, period = 60 }

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { errorHandler } from './middlewares/error.middleware';
 import { ahorrosRoutes } from './routes/ahorros';
+import { authRoutes } from './routes/auth';
 import { categoriasRoutes } from './routes/categorias';
 import { gastosRoutes } from './routes/gastos';
 import { ingresosRoutes } from './routes/ingresos';
@@ -42,6 +43,7 @@ app.get('/health', (c) => {
   );
 });
 
+app.route('/auth', authRoutes);
 app.route('/categorias', categoriasRoutes);
 app.route('/periodos', periodosRoutes);
 app.route('/gastos', gastosRoutes);
