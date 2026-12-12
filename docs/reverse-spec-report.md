@@ -30,17 +30,17 @@
 
 | Area | Documented Behavior | Actual Code Behavior (`file:line`) | Risk |
 | :--- | :--- | :--- | :--- |
-| Security | — (not documented) | No authentication on any route; CORS reflects **any** `Origin` with `credentials: true` (`src/index.ts:17-28`). Every financial record is readable/writable by anyone who knows the URL, unless protected upstream (e.g. Cloudflare Access). | **High** |
-| Seed | `src/db/seed.sql` "recommended usage" runs against `misfinanzas-db --remote` | That is the **production** database; the script wipes `periodos`, `gastos`, `ahorros`, `presupuestos` (`src/db/seed.sql:5,8`). | **High** |
-| Current period | Returns the current period | On any DB error `GET /periodos/actual` swallows it and returns a fake period `id: 0` with HTTP 200 (`src/routes/periodos.ts:44`); same pattern in `src/routes/resumen.ts:26`. Clients may write records against period `0`. | **High** |
-| Budgets | "Upsert" on create (`README.md:16`, `Funcionalidad.md` §4) | Duplicate `(periodo_id, categoria_id)` returns `409` (`src/services/presupuestos.service.ts:95`). | Med |
-| Balance | `Saldo = Dinero Inicial - Gastos - Ahorros ARS` (`Funcionalidad.md:55`) | Also adds `ingresos`: `dinero_inicial + SUM(ingresos) - gastos - ahorros ARS` (`src/services/resumen.service.ts:153-154`). | Med |
-| Comparison | Compares month-over-month performance | Ignores `ingresos` entirely; only spending and ARS savings (`src/services/resumen.service.ts:52`). | Low |
-| Schema bootstrap | Create DB with `src/db/schema.sql` (`README.md:52`, `SETUP.md:55`, `QUICKSTART.md:30`) | Production schema is versioned in `migrations/`. Running the snapshot bypasses `d1_migrations` tracking, so later `migrations apply` may re-run or skip. | Med |
-| Column types | Amount columns are `REAL` (`.github/copilot-instructions.md:35`) | They are `INTEGER` (`migrations/0000_init_schema.sql`). | Low |
-| Endpoints | Table in `Funcionalidad.md` §4 | Missing: `/ingresos` CRUD, `GET /transacciones/exportar`, `PUT /gastos/:id`, `GET/PATCH /periodos/:id`, `PATCH/DELETE /presupuestos/:id`. | Low |
-| Timezone | "Current calendar month" | Uses UTC (`src/services/periodos.service.ts:50-51`); in Argentina (UTC-3) the new month starts at 21:00 local time on the last day. | Low |
-| Dependencies | — | `make scan` (2026-12-10) fails with 3 **high** advisories in prod deps: `hono <=4.13.15` (fix available; most advisories target `hono/jsx`, Lambda or `serve-static`, which are unused here), `zod <4.6.6` (memory exhaustion on oversized collections; fix available), `xlsx` (no fix on npm; only write APIs used in `src/routes/transacciones.ts`). | Med |
+| Security | — (not documented) | No authentication on any route; CORS reflects **any** `Origin` with `credentials: true` (`src/index.ts:17-28`). Every financial record is readable/writable by anyone who knows the URL, unless protected upstream (e.g. Cloudflare Access). | **High** (Open — P1) |
+| Seed | `src/db/seed.sql` "recommended usage" runs against `misfinanzas-db --remote` | That is the **production** database; the script wipes `periodos`, `gastos`, `ahorros`, `presupuestos` (`src/db/seed.sql:5,8`). | **Resolved** (P0.6 `safe-seed-scripts`) |
+| Current period | Returns the current period | On any DB error `GET /periodos/actual` swallows it and returns a fake period `id: 0` with HTTP 200 (`src/routes/periodos.ts:44`); same pattern in `src/routes/resumen.ts:26`. Clients may write records against period `0`. | **Resolved** (P0.5 `periodo-actual-fail-loudly`) |
+| Budgets | "Upsert" on create (`README.md:16`, `Funcionalidad.md` §4) | Duplicate `(periodo_id, categoria_id)` returns `409` (`src/services/presupuestos.service.ts:95`). | **Resolved** (P0.6 `docs-sync`) |
+| Balance | `Saldo = Dinero Inicial - Gastos - Ahorros ARS` (`Funcionalidad.md:55`) | Also adds `ingresos`: `dinero_inicial + SUM(ingresos) - gastos - ahorros ARS` (`src/services/resumen.service.ts:153-154`). | **Resolved** (P0.6 `docs-sync`) |
+| Comparison | Compares month-over-month performance | Ignores `ingresos` entirely; only spending and ARS savings (`src/services/resumen.service.ts:52`). | **Resolved** (P0.6 `docs-sync`, documented) |
+| Schema bootstrap | Create DB with `src/db/schema.sql` (`README.md:52`, `SETUP.md:55`, `QUICKSTART.md:30`) | Production schema is versioned in `migrations/`. Running the snapshot bypasses `d1_migrations` tracking, so later `migrations apply` may re-run or skip. | **Resolved** (P0.6 `docs-sync`) |
+| Column types | Amount columns are `REAL` (`.github/copilot-instructions.md:35`) | They are `INTEGER` (`migrations/0000_init_schema.sql`). | **Resolved** (P0.6 `docs-sync`) |
+| Endpoints | Table in `Funcionalidad.md` §4 | Missing: `/ingresos` CRUD, `GET /transacciones/exportar`, `GET/PATCH /periodos/:id`, `PATCH/DELETE /presupuestos/:id`. | **Resolved** (P0.6 `docs-sync`) |
+| Timezone | "Current calendar month" | Uses UTC (`src/services/periodos.service.ts:50-51`); in Argentina (UTC-3) the new month starts at 21:00 local time on the last day. | **Resolved** (P0.6 `docs-sync`, documented) |
+| Dependencies | — | `make scan` (2026-12-10) fails with 3 **high** advisories in prod deps: `hono`, `zod`, `xlsx`. | **Resolved** (P0.4 `deps-security-update`, 0 high/critical) |
 
 ## 4. Recommended Next Specs
 

@@ -23,18 +23,24 @@ Editar los placeholders en [wrangler.toml](wrangler.toml):
 - REPLACE_WITH_PREVIEW_DB_ID
 - REPLACE_WITH_LOCAL_DB_ID
 
-## 3) Crear base D1 y ejecutar schema
+## 3) Aplicar migraciones D1 (local / preview)
+
+El schema se aplica mediante migraciones versionadas en [migrations/](migrations):
 
 ```bash
-npx wrangler d1 create misfinanzas-db
-npx wrangler d1 execute misfinanzas-db --file=src/db/schema.sql
+npx wrangler d1 migrations apply misfinanzas-db-local --env local --local
 ```
 
 Opcional preview:
 
 ```bash
-npx wrangler d1 create misfinanzas-db-preview
-npx wrangler d1 execute misfinanzas-db-preview --file=src/db/schema.sql
+npx wrangler d1 migrations apply misfinanzas-db-preview --env preview --remote
+```
+
+Opcional datos de prueba en local (nunca contra producción):
+
+```bash
+./scripts/seed-d1.sh --env local
 ```
 
 ## 4) Levantar en desarrollo
@@ -58,10 +64,10 @@ Respuesta esperada:
 }
 ```
 
-## 6) Validar tipado
+## 6) Validar calidad, tests y build
 
 ```bash
-npm run typecheck
+make fmt && make lint && make test && make build
 ```
 
 ## Documentación completa

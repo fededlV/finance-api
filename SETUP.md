@@ -47,36 +47,53 @@ npx wrangler d1 create misfinanzas-db-local
 
 Completar IDs en [wrangler.toml](wrangler.toml) usando los valores devueltos por `wrangler d1 create`.
 
-## Cargar schema
+## Aplicar migraciones de schema
 
-Producción:
+El schema de D1 está versionado en [migrations/](migrations) (`src/db/schema.sql` es un snapshot sincronizado de referencia; no usar `d1 execute` sobre `schema.sql` porque saltea la tabla `d1_migrations`).
+
+Local:
 
 ```bash
-npx wrangler d1 execute misfinanzas-db --file=src/db/schema.sql
+npx wrangler d1 migrations apply misfinanzas-db-local --env local --local
 ```
 
 Preview:
 
 ```bash
-npx wrangler d1 execute misfinanzas-db-preview --file=src/db/schema.sql
+npx wrangler d1 migrations apply misfinanzas-db-preview --env preview --remote
 ```
 
-Local (si aplica):
+Producción (solo con autorización explícita):
 
 ```bash
-npx wrangler d1 execute misfinanzas-db-local --file=src/db/schema.sql
+npx wrangler d1 migrations apply misfinanzas-db --remote
+```
+
+## Cargar datos de prueba (solo local / preview)
+
+Nunca ejecutar seeds destructivos contra producción. Usar siempre el wrapper con guardas:
+
+```bash
+./scripts/seed-d1.sh --env local
+# O en preview (requiere confirmación explícita):
+./scripts/seed-d1.sh --env preview --i-know-this-wipes-preview
 ```
 
 ## Scripts del proyecto
 
+- `make setup`: instala dependencias (`npm ci`).
 - `npm run dev`: ejecuta Worker en local.
-- `npm run typecheck`: verifica TypeScript en modo estricto.
-- `npm run deploy`: despliegue a Cloudflare.
+- `make fmt` / `make fmt-fix`: verifica o corrige formato (`oxfmt`).
+- `make lint`: ejecuta `oxlint` y `tsc --noEmit`.
+- `make test`: ejecuta Vitest (D1 local efímero) y tests de guardas de `scripts/seed-d1.sh`.
+- `make scan`: auditoría SCA de dependencias de producción.
+- `make build`: dry-run del bundle del Worker sin subir a Cloudflare.
+- `npm run deploy`: despliegue a Cloudflare (producción, requiere aprobación humana).
 - `npm run cf-typegen`: genera tipos de bindings.
 
 ## Flujo recomendado de desarrollo
 
-1. Ejecutar `npm run typecheck` antes de abrir PR.
+1. Ejecutar `make fmt && make lint && make test && make build` antes de abrir PR.
 2. Ejecutar `npm run dev` y validar endpoints críticos.
 3. Probar casos de error 422, 404 y 409 con payloads inválidos o duplicados.
 

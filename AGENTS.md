@@ -37,6 +37,7 @@ A `TODO` verb exits non-zero on purpose: never report it as passing.
   - **Preview** — `--env preview`, database `misfinanzas-db-preview`.
   - **Local** — `--env local`, database `misfinanzas-db-local`.
 - Schema changes go through migrations: `npx wrangler d1 migrations create <db> <name>`, apply locally with `npx wrangler d1 migrations apply misfinanzas-db-local --env local --local`.
+- Test-data seeding (local/preview only; never production) goes through `./scripts/seed-d1.sh --env local` (or `--env preview --i-know-this-wipes-preview`). Agents may only run `--dry-run` and Vitest; real DB seeding is human-executed.
 
 ## High-Risk Surfaces
 
@@ -91,7 +92,7 @@ Changes MUST preserve these unless an approved spec says otherwise:
 1. **Money is integer cents.** Every amount (`monto`, `dinero_inicial`, `monto_limite`) is an `INTEGER` in D1 and an integer in Zod (`z.number().int().positive()`). `$1.250,50` → `125050`. Never introduce floats for stored amounts. `tipo_cambio_usd` is the only `REAL` value.
 2. **Everything hangs from a period.** `gastos`, `ingresos`, `ahorros` and `presupuestos` reference `periodos(id)` with `ON DELETE CASCADE`. A period is unique per `(mes, anio)`.
 3. **Balance formula** (`resumen.service.ts`): `total_ingresado = dinero_inicial + SUM(ingresos)`; `saldo_disponible = total_ingresado - SUM(gastos) - SUM(ahorros ARS)`. USD savings never affect the ARS balance.
-4. **One budget per category per period** (`UNIQUE(periodo_id, categoria_id)`). `POST /presupuestos` on an existing pair returns `409`; change a limit with `PATCH /presupuestos/:id`. (README/Funcionalidad claim "upsert" — they are wrong, see `docs/reverse-spec-report.md`.)
+4. **One budget per category per period** (`UNIQUE(periodo_id, categoria_id)`). `POST /presupuestos` on an existing pair returns `409`; change a limit with `PATCH /presupuestos/:id`.
 5. **Current period uses UTC** month/year (`getUTCMonth`), and `GET /periodos/actual` auto-creates it.
 6. **Response envelope:** CRUD endpoints return `{ data }`; `/resumen/*` returns the object directly; errors return `{ error, details? }`. Validation errors are `422` with Zod `flatten()` details; invalid ids are `400`.
 7. **Layering:** `routes/*` own HTTP concerns (params, status, shape) → `validateBody` → `services/*` own SQL and constraint mapping → D1. No SQL in routes.
@@ -105,9 +106,10 @@ Changes MUST preserve these unless an approved spec says otherwise:
 - `src/middlewares/`: `validateBody` and `AppError` + `errorHandler`.
 - `src/types/`: Worker `Env` bindings and domain models.
 - `migrations/`: D1 migrations (**source of truth** for the schema, applied in order).
-- `src/db/schema.sql`: Full schema snapshot used by README/SETUP bootstrap (must stay in sync with `migrations/`).
-- `src/db/seed.sql`: **Destructive** test-data seed (wipes periods, expenses, savings, budgets). Local/preview only.
-- `seed.sql`: Minimal seed creating period id 1.
+- `src/db/schema.sql`: Synchronized full schema reference snapshot (must stay in sync with `migrations/`; bootstrap DBs via `wrangler d1 migrations apply`, not `d1 execute`).
+- `src/db/seed.sql`: **Destructive** test-data seed (wipes periods, expenses, incomes, savings, budgets; resets `sqlite_sequence`). Local/preview only via `./scripts/seed-d1.sh`.
+- `seed.sql`: Minimal non-destructive seed (`INSERT OR IGNORE` period id 1). Local/preview only via `./scripts/seed-d1.sh --env local --mode minimal`.
+- `scripts/`: Repo guard & DevSecOps scripts (`sca-gate.sh`, `seed-d1.sh`, `test-seed-d1.sh`).
 - `tests/`: Characterization test suite (Vitest + `@cloudflare/vitest-plugin` against ephemeral local D1).
 - `.github/workflows/`: GitHub Actions CI (`ci.yml`: fmt, lint, test, dry-run build, baseline-gated SCA) and DevSecOps (`security.yml`: Gitleaks CLI + CodeQL SAST), plus `.github/dependabot.yml` (`github-actions`).
 - `specs/`: Change specifications (`specs/<change>/{spec.md,tasks.md,handoff.md}`)
