@@ -10,6 +10,8 @@ Backend serverless de la app mobile MisFinanzas para gestionar gastos, ahorros, 
 
 ## Qué resuelve esta API
 
+- Autenticación multi-usuario (`POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all`, `GET /auth/me`) con PBKDF2-SHA256, JWT `HS256` (15m), refresh tokens rotativos en D1 y rate limiting nativo (`[[ratelimits]]`).
+- Aislamiento estricto por usuario (`usuario_id` en `periodos`), CORS por allowlist (`ALLOWED_ORIGINS`, sin `credentials: true` ni `ngrok-skip-browser-warning`) y headers de seguridad.
 - Gestión de períodos mensuales con endpoint de período actual (auto-creable usando mes/año **UTC**).
 - CRUD de gastos con filtros por período, categoría y rango de fechas.
 - CRUD de ingresos con filtro por período.
@@ -102,8 +104,10 @@ npm run deploy
 
 ### Modelo de datos
 
-- `categorias`: catálogo de categorías de gasto.
-- `periodos`: período mensual (`mes` + `anio` único).
+- `usuarios`: cuentas de usuario (`email` único case-insensitive, `password_hash` PBKDF2-SHA256).
+- `refresh_tokens`: sesiones rotativas con hash SHA-256, `familia_id`, ventana de gracia de 10s y vida máxima absoluta de 90 días.
+- `categorias`: catálogo global de solo lectura (autenticado).
+- `periodos`: período mensual (`UNIQUE(usuario_id, mes, anio)` + índice parcial para períodos legacy `usuario_id IS NULL`).
 - `gastos`: movimientos de egreso (montos `INTEGER` en centavos).
 - `ingresos`: movimientos de ingreso (montos `INTEGER` en centavos).
 - `ahorros`: movimientos de ahorro en `ARS`/`USD` (montos `INTEGER` en centavos).

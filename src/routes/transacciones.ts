@@ -23,7 +23,8 @@ transaccionesRoutes.get('/exportar', async (c) => {
   }
   const periodoId = parsePositiveInt(queryVal, 'periodo_id');
 
-  const { gastos, ingresos, ahorros } = await getExportData(c.env.financeDB, periodoId);
+  const usuarioId = c.get('authUser')!.id;
+  const { gastos, ingresos, ahorros } = await getExportData(c.env.financeDB, periodoId, usuarioId);
 
   const formatMonto = (montoCents: number, moneda: string = 'ARS'): string => {
     const value = montoCents / 100;

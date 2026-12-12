@@ -17,7 +17,11 @@
 
 Code identifiers are in Spanish; the English gloss is given for clarity.
 
-- **Período (`periodos`, period):** A calendar month (`mes` 1–12, `anio`) that owns all financial records. Unique per `(mes, anio)`.
+- **Usuario (`usuarios`, user):** Registered account identified by unique case-insensitive `email`, PBKDF2-SHA256 `password_hash`, and `nombre`. Owns its `periodos` (`ON DELETE CASCADE`).
+- **Refresh Token & Token Family (`refresh_tokens`, `familia_id`):** Opaque 32-byte session token stored in D1 as a SHA-256 hex digest with atomic rotation (30-day sliding TTL, 90-day absolute family cap, 10-second concurrent-retry grace window, and family revocation on replay `>= 10s`).
+- **`OWNER_EMAIL` & `OWNER_CLAIM_TOKEN`:** Temporary one-time Worker secrets used during initial production rollout so the owner's registration atomically claims legacy `periodos WHERE usuario_id IS NULL` (`403` on missing/invalid claim token).
+- **`ALLOWED_ORIGINS`:** Comma-separated exact-origin CORS allowlist (empty denies all browser origins; native mobile clients without `Origin` authenticate via Bearer JWT).
+- **Período (`periodos`, period):** A calendar month (`mes` 1–12, `anio`) scoped to a `usuario_id` that owns all financial records. Unique per `(usuario_id, mes, anio)` (plus a partial unique index for legacy `usuario_id IS NULL` rows).
 - **Período actual (current period):** The period for the current **UTC** month, auto-created by `GET /periodos/actual`.
 - **Dinero inicial (`dinero_inicial`, opening balance):** Money available at the start of a period, in cents.
 - **Tipo de cambio USD (`tipo_cambio_usd`, USD exchange rate):** Optional reference ARS/USD rate for the period. Informational only; not used in calculations.

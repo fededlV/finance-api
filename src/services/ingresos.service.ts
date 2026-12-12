@@ -28,19 +28,39 @@ const getLastRowId = (result: D1Result<unknown>): number | null => {
   return typeof maybeMeta?.last_row_id === 'number' ? maybeMeta.last_row_id : null;
 };
 
-export const listIngresos = async (db: D1Database, filters: IngresoFilters): Promise<Ingreso[]> => {
-  let sql = `SELECT id, periodo_id, descripcion, monto, fecha, nota, creado_en, modificado_en
-             FROM ingresos
-             WHERE 1 = 1`;
+const assertPeriodOwned = async (
+  db: D1Database,
+  periodoId: number,
+  usuarioId: number,
+): Promise<void> => {
+  const row = await db
+    .prepare('SELECT id FROM periodos WHERE id = ? AND usuario_id = ?')
+    .bind(periodoId, usuarioId)
+    .first<{ id: number }>();
 
-  const params: Array<number | string> = [];
+  if (!row) {
+    throw new AppError('Periodo no encontrado.', 404);
+  }
+};
+
+export const listIngresos = async (
+  db: D1Database,
+  filters: IngresoFilters,
+  usuarioId: number,
+): Promise<Ingreso[]> => {
+  let sql = `SELECT i.id, i.periodo_id, i.descripcion, i.monto, i.fecha, i.nota, i.creado_en, i.modificado_en
+             FROM ingresos i
+             JOIN periodos p ON i.periodo_id = p.id
+             WHERE p.usuario_id = ?`;
+
+  const params: Array<number | string> = [usuarioId];
 
   if (filters.periodo_id !== undefined) {
-    sql += ' AND periodo_id = ?';
+    sql += ' AND i.periodo_id = ?';
     params.push(filters.periodo_id);
   }
 
-  sql += ' ORDER BY fecha DESC, id DESC';
+  sql += ' ORDER BY i.fecha DESC, i.id DESC';
 
   const result = await db
     .prepare(sql)
@@ -50,14 +70,19 @@ export const listIngresos = async (db: D1Database, filters: IngresoFilters): Pro
   return result.results;
 };
 
-export const getIngresoById = async (db: D1Database, id: number): Promise<Ingreso> => {
+export const getIngresoById = async (
+  db: D1Database,
+  id: number,
+  usuarioId: number,
+): Promise<Ingreso> => {
   const ingreso = await db
     .prepare(
-      `SELECT id, periodo_id, descripcion, monto, fecha, nota, creado_en, modificado_en
-       FROM ingresos
-       WHERE id = ?`,
+      `SELECT i.id, i.periodo_id, i.descripcion, i.monto, i.fecha, i.nota, i.creado_en, i.modificado_en
+       FROM ingresos i
+       JOIN periodos p ON i.periodo_id = p.id
+       WHERE i.id = ? AND p.usuario_id = ?`,
     )
-    .bind(id)
+    .bind(id, usuarioId)
     .first<Ingreso>();
 
   if (!ingreso) {
@@ -70,7 +95,10 @@ export const getIngresoById = async (db: D1Database, id: number): Promise<Ingres
 export const createIngreso = async (
   db: D1Database,
   input: CreateIngresoInput,
+  usuarioId: number,
 ): Promise<Ingreso> => {
+  await assertPeriodOwned(db, input.periodo_id, usuarioId);
+
   try {
     const result = await db
       .prepare(
@@ -86,7 +114,7 @@ export const createIngreso = async (
       throw new AppError('No se pudo crear el ingreso.', 500);
     }
 
-    return getIngresoById(db, rowId);
+    return getIngresoById(db, rowId, usuarioId);
   } catch (error: unknown) {
     if (isForeignKeyError(error)) {
       throw new AppError('Periodo invalido.', 400);
@@ -108,6 +136,7 @@ export const patchIngreso = async (
   db: D1Database,
   id: number,
   input: PatchIngresoInput,
+  usuarioId: number,
 ): Promise<Ingreso> => {
   const updates: string[] = [];
   const params: Array<number | string | null> = [];
@@ -142,19 +171,29 @@ export const patchIngreso = async (
   }
 
   updates.push("modificado_en = datetime('now')");
-  params.push(id);
+  let whereClause = 'WHERE id = ? AND periodo_id IN (SELECT id FROM periodos WHERE usuario_id = ?)';
+  params.push(id, usuarioId);
+
+  if (input.periodo_id !== undefined) {
+    whereClause += ' AND ? IN (SELECT id FROM periodos WHERE usuario_id = ?)';
+    params.push(input.periodo_id, usuarioId);
+  }
 
   try {
     const result = await db
-      .prepare(`UPDATE ingresos SET ${updates.join(', ')} WHERE id = ?`)
+      .prepare(`UPDATE ingresos SET ${updates.join(', ')} ${whereClause}`)
       .bind(...params)
       .run();
 
     if (getChangedRows(result) === 0) {
+      if (input.periodo_id !== undefined) {
+        await getIngresoById(db, id, usuarioId);
+        throw new AppError('Periodo no encontrado.', 404);
+      }
       throw new AppError('Ingreso no encontrado.', 404);
     }
 
-    return getIngresoById(db, id);
+    return getIngresoById(db, id, usuarioId);
   } catch (error: unknown) {
     if (error instanceof AppError) {
       throw error;
@@ -172,8 +211,17 @@ export const patchIngreso = async (
   }
 };
 
-export const deleteIngreso = async (db: D1Database, id: number): Promise<void> => {
-  const result = await db.prepare('DELETE FROM ingresos WHERE id = ?').bind(id).run();
+export const deleteIngreso = async (
+  db: D1Database,
+  id: number,
+  usuarioId: number,
+): Promise<void> => {
+  const result = await db
+    .prepare(
+      'DELETE FROM ingresos WHERE id = ? AND periodo_id IN (SELECT id FROM periodos WHERE usuario_id = ?)',
+    )
+    .bind(id, usuarioId)
+    .run();
 
   if (getChangedRows(result) === 0) {
     throw new AppError('Ingreso no encontrado.', 404);

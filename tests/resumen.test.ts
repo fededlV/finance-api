@@ -1,11 +1,12 @@
 import { SELF } from 'cloudflare:test';
+import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import app from '../src/index';
-
-const jsonHeaders = { 'Content-Type': 'application/json' };
+import { createSignedAuthHeaders, registerTestUser } from './helpers/auth';
 
 describe('Resumen & Balance Invariants', () => {
   it('computes ARS balance excluding USD savings and calculates budget usage', async () => {
+    const { authHeaders, jsonHeaders } = await registerTestUser();
     const periodRes = await SELF.fetch('http://example.com/periodos', {
       method: 'POST',
       headers: jsonHeaders,
@@ -75,7 +76,9 @@ describe('Resumen & Balance Invariants', () => {
       }),
     });
 
-    const resumenRes = await SELF.fetch(`http://example.com/resumen/${periodo.id}`);
+    const resumenRes = await SELF.fetch(`http://example.com/resumen/${periodo.id}`, {
+      headers: authHeaders,
+    });
     expect(resumenRes.status).toBe(200);
     const resumen = (await resumenRes.json()) as {
       total_ingresado: number;
@@ -103,6 +106,7 @@ describe('Resumen & Balance Invariants', () => {
   });
 
   it('computes month-over-month comparativa between consecutive periods', async () => {
+    const { authHeaders, jsonHeaders } = await registerTestUser();
     const prevRes = await SELF.fetch('http://example.com/periodos', {
       method: 'POST',
       headers: jsonHeaders,
@@ -141,7 +145,9 @@ describe('Resumen & Balance Invariants', () => {
       }),
     });
 
-    const compRes = await SELF.fetch(`http://example.com/resumen/${curr.id}/comparativa`);
+    const compRes = await SELF.fetch(`http://example.com/resumen/${curr.id}/comparativa`, {
+      headers: authHeaders,
+    });
     expect(compRes.status).toBe(200);
     const comp = (await compRes.json()) as {
       periodo_actual: { total_gastado: number };
@@ -155,14 +161,16 @@ describe('Resumen & Balance Invariants', () => {
   });
 
   it('GET /resumen/:periodo_id returns 404 when period does not exist (never 200 fallback)', async () => {
-    const res = await SELF.fetch('http://example.com/resumen/999999');
+    const { authHeaders } = await registerTestUser();
+    const res = await SELF.fetch('http://example.com/resumen/999999', { headers: authHeaders });
     expect(res.status).toBe(404);
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe('Periodo no encontrado.');
   });
 
   it('GET /resumen/:periodo_id returns 400 on invalid periodo_id', async () => {
-    const res = await SELF.fetch('http://example.com/resumen/abc');
+    const { authHeaders } = await registerTestUser();
+    const res = await SELF.fetch('http://example.com/resumen/abc', { headers: authHeaders });
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string };
     expect(typeof body.error).toBe('string');
@@ -175,7 +183,12 @@ describe('Resumen & Balance Invariants', () => {
       },
     } as unknown as D1Database;
 
-    const res = await app.request('/resumen/1', { method: 'GET' }, { financeDB: failingDb });
+    const headers = await createSignedAuthHeaders();
+    const res = await app.request(
+      '/resumen/1',
+      { method: 'GET', headers },
+      { financeDB: failingDb, JWT_SECRET: env.JWT_SECRET },
+    );
     expect(res.status).toBe(500);
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe('Internal Server Error');

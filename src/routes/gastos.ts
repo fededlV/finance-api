@@ -42,45 +42,55 @@ export const gastosRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>
 gastosRoutes.get('/', async (c) => {
   const periodoId = parseOptionalPositiveInt(c.req.query('periodo_id'), 'periodo_id');
   const categoriaId = parseOptionalPositiveInt(c.req.query('categoria_id'), 'categoria_id');
+  const usuarioId = c.get('authUser')!.id;
 
-  const data = await listGastos(c.env.financeDB, {
-    periodo_id: periodoId,
-    categoria_id: categoriaId,
-    fecha_desde: c.req.query('fecha_desde') ?? undefined,
-    fecha_hasta: c.req.query('fecha_hasta') ?? undefined,
-  });
+  const data = await listGastos(
+    c.env.financeDB,
+    {
+      periodo_id: periodoId,
+      categoria_id: categoriaId,
+      fecha_desde: c.req.query('fecha_desde') ?? undefined,
+      fecha_hasta: c.req.query('fecha_hasta') ?? undefined,
+    },
+    usuarioId,
+  );
 
   return c.json({ data }, 200);
 });
 
 gastosRoutes.get('/:id', async (c) => {
   const id = parsePositiveInt(c.req.param('id'), 'id');
-  const data = await getGastoById(c.env.financeDB, id);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await getGastoById(c.env.financeDB, id, usuarioId);
   return c.json({ data }, 200);
 });
 
 gastosRoutes.post('/', validateBody(createGastoSchema), async (c) => {
   const body = c.get('validatedBody') as CreateGastoInput;
-  const data = await createGasto(c.env.financeDB, body);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await createGasto(c.env.financeDB, body, usuarioId);
   return c.json({ data }, 201);
 });
 
 gastosRoutes.put('/:id', validateBody(putGastoSchema), async (c) => {
   const id = parsePositiveInt(c.req.param('id'), 'id');
   const body = c.get('validatedBody') as PutGastoInput;
-  const data = await replaceGasto(c.env.financeDB, id, body);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await replaceGasto(c.env.financeDB, id, body, usuarioId);
   return c.json({ data }, 200);
 });
 
 gastosRoutes.patch('/:id', validateBody(patchGastoSchema), async (c) => {
   const id = parsePositiveInt(c.req.param('id'), 'id');
   const body = c.get('validatedBody') as PatchGastoInput;
-  const data = await patchGasto(c.env.financeDB, id, body);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await patchGasto(c.env.financeDB, id, body, usuarioId);
   return c.json({ data }, 200);
 });
 
 gastosRoutes.delete('/:id', async (c) => {
   const id = parsePositiveInt(c.req.param('id'), 'id');
-  await deleteGasto(c.env.financeDB, id);
+  const usuarioId = c.get('authUser')!.id;
+  await deleteGasto(c.env.financeDB, id, usuarioId);
   return c.body(null, 204);
 });

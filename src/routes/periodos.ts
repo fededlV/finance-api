@@ -25,7 +25,8 @@ const parsePositiveInt = (value: string, field: string): number => {
 export const periodosRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 periodosRoutes.get('/', async (c) => {
-  const data = await listPeriodos(c.env.financeDB);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await listPeriodos(c.env.financeDB, usuarioId);
   return c.json({ data }, 200);
 });
 periodosRoutes.get('/actual', async (c) => {
@@ -33,25 +34,29 @@ periodosRoutes.get('/actual', async (c) => {
     throw new AppError('Base de datos no disponible.', 503);
   }
 
-  const data = await getOrCreatePeriodoActual(c.env.financeDB);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await getOrCreatePeriodoActual(c.env.financeDB, usuarioId);
   return c.json({ data }, 200);
 });
 
 periodosRoutes.get('/:id', async (c) => {
   const id = parsePositiveInt(c.req.param('id'), 'id');
-  const data = await getPeriodoById(c.env.financeDB, id);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await getPeriodoById(c.env.financeDB, id, usuarioId);
   return c.json({ data }, 200);
 });
 
 periodosRoutes.post('/', validateBody(createPeriodoSchema), async (c) => {
   const body = c.get('validatedBody') as CreatePeriodoInput;
-  const data = await createPeriodo(c.env.financeDB, body);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await createPeriodo(c.env.financeDB, body, usuarioId);
   return c.json({ data }, 201);
 });
 
 periodosRoutes.patch('/:id', validateBody(patchPeriodoSchema), async (c) => {
   const id = parsePositiveInt(c.req.param('id'), 'id');
   const body = c.get('validatedBody') as PatchPeriodoInput;
-  const data = await patchPeriodo(c.env.financeDB, id, body);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await patchPeriodo(c.env.financeDB, id, body, usuarioId);
   return c.json({ data }, 200);
 });

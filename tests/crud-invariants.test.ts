@@ -1,11 +1,11 @@
 import { SELF } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-
-const jsonHeaders = { 'Content-Type': 'application/json' };
+import { registerTestUser } from './helpers/auth';
 
 describe('CRUD, Integer Cents, Cascade & Export Invariants', () => {
   it('rejects float amounts with 422 (integer cents invariant)', async () => {
+    const { jsonHeaders } = await registerTestUser();
     const periodRes = await SELF.fetch('http://example.com/periodos', {
       method: 'POST',
       headers: jsonHeaders,
@@ -42,6 +42,7 @@ describe('CRUD, Integer Cents, Cascade & Export Invariants', () => {
   });
 
   it('cascades period deletion to child gastos, ingresos, ahorros, and presupuestos', async () => {
+    const { authHeaders, jsonHeaders } = await registerTestUser();
     const periodRes = await SELF.fetch('http://example.com/periodos', {
       method: 'POST',
       headers: jsonHeaders,
@@ -101,10 +102,12 @@ describe('CRUD, Integer Cents, Cascade & Export Invariants', () => {
     await env.financeDB.prepare('DELETE FROM periodos WHERE id = ?').bind(periodo.id).run();
 
     const [gastosRes, ingresosRes, ahorrosRes, presupuestosRes] = await Promise.all([
-      SELF.fetch(`http://example.com/gastos?periodo_id=${periodo.id}`),
-      SELF.fetch(`http://example.com/ingresos?periodo_id=${periodo.id}`),
-      SELF.fetch(`http://example.com/ahorros?periodo_id=${periodo.id}`),
-      SELF.fetch(`http://example.com/presupuestos?periodo_id=${periodo.id}`),
+      SELF.fetch(`http://example.com/gastos?periodo_id=${periodo.id}`, { headers: authHeaders }),
+      SELF.fetch(`http://example.com/ingresos?periodo_id=${periodo.id}`, { headers: authHeaders }),
+      SELF.fetch(`http://example.com/ahorros?periodo_id=${periodo.id}`, { headers: authHeaders }),
+      SELF.fetch(`http://example.com/presupuestos?periodo_id=${periodo.id}`, {
+        headers: authHeaders,
+      }),
     ]);
 
     expect(((await gastosRes.json()) as { data: unknown[] }).data).toHaveLength(0);
@@ -114,6 +117,7 @@ describe('CRUD, Integer Cents, Cascade & Export Invariants', () => {
   });
 
   it('exports period transactions as a valid XLSX archive (PK header)', async () => {
+    const { authHeaders, jsonHeaders } = await registerTestUser();
     const periodRes = await SELF.fetch('http://example.com/periodos', {
       method: 'POST',
       headers: jsonHeaders,
@@ -123,6 +127,7 @@ describe('CRUD, Integer Cents, Cascade & Export Invariants', () => {
 
     const exportRes = await SELF.fetch(
       `http://example.com/transacciones/exportar?periodo_id=${periodo.id}`,
+      { headers: authHeaders },
     );
     expect(exportRes.status).toBe(200);
     expect(exportRes.headers.get('content-type')).toContain(
