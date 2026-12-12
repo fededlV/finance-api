@@ -77,11 +77,16 @@ assert_exact_stdout \
   "$SCRIPT" --env preview --i-know-this-wipes-preview --dry-run
 
 assert_exact_stdout \
+  "preview reset with confirmation" \
+  "npx --no-install wrangler d1 execute misfinanzas-db-preview --config wrangler.toml --env preview --remote --command \"DELETE FROM presupuestos; DELETE FROM gastos; DELETE FROM ingresos; DELETE FROM ahorros; DELETE FROM periodos; DELETE FROM sqlite_sequence WHERE name IN ('periodos','gastos','ingresos','ahorros','presupuestos');\"" \
+  "$SCRIPT" --env preview --mode reset --i-know-this-wipes-preview --dry-run
+
+assert_exact_stdout \
   "preview minimal without confirmation (INSERT OR IGNORE)" \
   "npx --no-install wrangler d1 execute misfinanzas-db-preview --config wrangler.toml --env preview --remote --file=seed.sql" \
   "$SCRIPT" --env preview --mode minimal --dry-run
 
-# S2: Preview-vs-prod database_id collision refusal (isolated temp repo, never prints IDs)
+# S2: Preview-vs-prod database_id collision & missing-ID refusal (isolated temp repo, never prints IDs)
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 mkdir -p "$TMP_DIR/scripts"
@@ -116,6 +121,14 @@ if [[ "$COLLISION_OUT" == *"FAKE_SAME_ID_12345"* ]]; then
   echo "FAIL: preview database_id collision output leaked database_id" >&2
   FAILURES=$((FAILURES + 1))
 fi
+
+cat >"$TMP_DIR/wrangler.toml" <<'EOF'
+[[d1_databases]]
+binding = "financeDB"
+database_name = "misfinanzas-db"
+database_id = "FAKE_PROD_ID_99999"
+EOF
+assert_exit_code "missing preview database_id rejected" 2 "$TMP_DIR/scripts/seed-d1.sh" --env preview --i-know-this-wipes-preview --dry-run
 
 # S3: Exact local dry-run outputs & CLOUDFLARE_ENV immunity
 assert_exact_stdout \

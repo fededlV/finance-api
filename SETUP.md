@@ -51,7 +51,7 @@ Completar IDs en [wrangler.toml](wrangler.toml) usando los valores devueltos por
 
 El schema de D1 está versionado en [migrations/](migrations) (`src/db/schema.sql` es un snapshot sincronizado de referencia; no inicializar la base directamente desde el snapshot porque saltea la tabla `d1_migrations`).
 
-Local:
+Local (usar siempre `--local`, nunca `--remote` con `--env local`):
 
 ```bash
 npx wrangler d1 migrations apply misfinanzas-db-local --env local --local

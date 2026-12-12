@@ -18,7 +18,7 @@ Unified 10-verb Command Contract (`just` primary, `make` fallback — local, hoo
 | `setup` | Install deps / bootstrap local dev env | `make setup` | Wired (`npm ci`) |
 | `lint` | Static analysis & style checks | `make lint` | Wired (`oxlint` + `tsc --noEmit`) |
 | `fmt` | Format check (`fmt-fix` to auto-format) | `make fmt` | Wired (`oxfmt --check`; `make fmt-fix` runs `oxfmt --write`) |
-| `test` | Full automated test suite | `make test` | Wired (`vitest run` + `@cloudflare/vitest-plugin` with local D1) |
+| `test` | Full automated test suite | `make test` | Wired (`vitest run` + `@cloudflare/vitest-plugin` local D1 + `./scripts/test-seed-d1.sh`) |
 | `test-diff` | Fast targeted tests + diff coverage/mutation | `make test-diff` | Wired (`vitest run --changed --passWithNoTests`) |
 | `build` | Compile / bundle / build artifacts | `make build` | Wired (`wrangler deploy --dry-run`, no upload) |
 | `scan` | Local DevSecOps checks (SCA) | `make scan` | Wired (`./scripts/sca-gate.sh` against `.github/sca-baseline.json`; CI adds Gitleaks + CodeQL) |
