@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { requireAuth } from './middlewares/auth.middleware';
 import { errorHandler } from './middlewares/error.middleware';
 import { ahorrosRoutes } from './routes/ahorros';
 import { authRoutes } from './routes/auth';
@@ -32,6 +33,8 @@ app.use(
     credentials: true,
   }),
 );
+
+app.use('*', requireAuth);
 
 app.get('/health', (c) => {
   return c.json(
