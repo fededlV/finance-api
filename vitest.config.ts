@@ -26,6 +26,7 @@ export default defineConfig(async () => {
           },
           bindings: {
             JWT_SECRET: '0123456789abcdef0123456789abcdef-vitest-secret',
+            ALLOWED_ORIGINS: 'https://app.misfinanzas.com,http://localhost:8081',
             OWNER_EMAIL: 'owner-reserved@example.com',
             OWNER_CLAIM_TOKEN: 'owner-claim-secret-token-2026',
             TEST_MIGRATIONS: migrations,
