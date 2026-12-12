@@ -10,11 +10,12 @@ Backend serverless de la app mobile MisFinanzas para gestionar gastos, ahorros, 
 
 ## Qué resuelve esta API
 
-- Gestión de períodos mensuales con endpoint de período actual (auto-creable).
+- Gestión de períodos mensuales con endpoint de período actual (auto-creable usando mes/año **UTC**).
 - CRUD de gastos con filtros por período, categoría y rango de fechas.
-- CRUD de ahorros con filtros por período y moneda.
-- Presupuestos por categoría/período con comportamiento de upsert en creación.
-- Reporte consolidado por período y comparativa contra período anterior.
+- CRUD de ingresos con filtro por período.
+- CRUD de ahorros con filtros por período y moneda (`ARS`/`USD`).
+- Presupuestos por categoría/período (`POST /presupuestos` devuelve `409 Conflict` si el par `(periodo_id, categoria_id)` ya existe; usar `PATCH /presupuestos/:id` para actualizar el límite).
+- Reporte consolidado por período, comparativa contra período anterior y exportación a Excel (`.xlsx`).
 - Validación de payloads con Zod y manejo centralizado de errores.
 
 ## Stack
@@ -23,7 +24,9 @@ Backend serverless de la app mobile MisFinanzas para gestionar gastos, ahorros, 
 - Framework HTTP: Hono 4+
 - Lenguaje: TypeScript (strict)
 - Base de datos: Cloudflare D1 (SQLite serverless)
-- Tooling: Wrangler
+- Exportación XLSX: `fflate` (OOXML)
+- Calidad y Tests: `oxlint`, `oxfmt`, Vitest (`@cloudflare/vitest-plugin`)
+- Tooling: Wrangler 4
 
 ## Requisitos
 
@@ -37,28 +40,22 @@ Backend serverless de la app mobile MisFinanzas para gestionar gastos, ahorros, 
 1. Instalar dependencias:
 
 ```bash
-npm install
+make setup
 ```
 
-2. Crear base de datos D1 (si todavía no existe):
+2. Aplicar migraciones D1 en entorno local:
 
 ```bash
-npx wrangler d1 create misfinanzas-db
+npx wrangler d1 migrations apply misfinanzas-db-local --env local --local
 ```
 
-3. Ejecutar schema:
-
-```bash
-npx wrangler d1 execute misfinanzas-db --file=src/db/schema.sql
-```
-
-4. Levantar API en local:
+3. Levantar API en local:
 
 ```bash
 npm run dev
 ```
 
-5. Verificar health:
+4. Verificar health:
 
 ```bash
 curl -X GET http://127.0.0.1:8787/health
@@ -66,10 +63,15 @@ curl -X GET http://127.0.0.1:8787/health
 
 ## Scripts
 
-- npm run dev: ejecuta Worker local.
-- npm run typecheck: valida TypeScript sin emitir archivos.
-- npm run deploy: despliega a Cloudflare.
-- npm run cf-typegen: regenera tipos de bindings de Worker.
+- `make setup`: instala dependencias (`npm ci`).
+- `npm run dev`: ejecuta Worker local.
+- `make fmt` / `make fmt-fix`: verifica o corrige formato (`oxfmt`).
+- `make lint`: ejecuta `oxlint` + `tsc --noEmit`.
+- `make test`: ejecuta Vitest (D1 local efímero) y tests de guardas de `scripts/seed-d1.sh`.
+- `make scan`: auditoría SCA de dependencias de producción.
+- `make build`: dry-run del bundle del Worker sin subir a Cloudflare.
+- `npm run deploy`: despliega a Cloudflare (producción, requiere aprobación humana).
+- `npm run cf-typegen`: regenera tipos de bindings de Worker.
 
 ## Entornos y D1
 
@@ -94,21 +96,24 @@ npm run deploy
 
 ## Base de datos
 
-- Schema principal: [src/db/schema.sql](src/db/schema.sql)
-- Seed de pruebas: [src/db/seed.sql](src/db/seed.sql)
+- Migraciones (fuente de verdad): [migrations/](migrations)
+- Snapshot de referencia sincronizado: [src/db/schema.sql](src/db/schema.sql)
+- Seed de pruebas (solo local/preview): [src/db/seed.sql](src/db/seed.sql)
 
 ### Modelo de datos
 
-- categorias: catálogo de categorías de gasto.
-- periodos: período mensual (mes + año único).
-- gastos: movimientos de egreso.
-- ahorros: movimientos de ahorro en ARS/USD.
-- presupuestos: límites por categoría y período.
+- `categorias`: catálogo de categorías de gasto.
+- `periodos`: período mensual (`mes` + `anio` único).
+- `gastos`: movimientos de egreso (montos `INTEGER` en centavos).
+- `ingresos`: movimientos de ingreso (montos `INTEGER` en centavos).
+- `ahorros`: movimientos de ahorro en `ARS`/`USD` (montos `INTEGER` en centavos).
+- `presupuestos`: límites por categoría y período (`UNIQUE(periodo_id, categoria_id)`).
 
 Índices principales:
 
-- gastos: periodo_id, categoria_id, fecha
-- ahorros: periodo_id, moneda
+- `gastos`: `periodo_id`, `categoria_id`, `fecha`
+- `ingresos`: `periodo_id`
+- `ahorros`: `periodo_id`, `moneda`
 
 ### Datos iniciales
 
@@ -123,16 +128,16 @@ El schema inserta 8 categorías por defecto con INSERT OR IGNORE:
 - Educación
 - Otros
 
-### Cargar datos de ejemplo
+### Cargar datos de ejemplo (solo local / preview)
 
-El script [src/db/seed.sql](src/db/seed.sql) limpia e inserta periodos, gastos, ahorros y presupuestos de prueba.
+El script [src/db/seed.sql](src/db/seed.sql) es **destructivo** (limpia e inserta períodos, gastos, ingresos, ahorros y presupuestos de prueba, manteniendo intactas las categorías). **Nunca ejecutar contra producción (`misfinanzas-db`).** Usar siempre el wrapper con guardas:
 
 ```bash
-# En remoto (Cloudflare)
-npx wrangler d1 execute misfinanzas-db --file=src/db/seed.sql --remote
-
 # En entorno local de wrangler
-npx wrangler d1 execute misfinanzas-db-local --file=src/db/seed.sql
+./scripts/seed-d1.sh --env local
+
+# En entorno preview (requiere confirmación explícita)
+./scripts/seed-d1.sh --env preview --i-know-this-wipes-preview
 ```
 
 ## Convenciones de API
@@ -169,6 +174,14 @@ npx wrangler d1 execute misfinanzas-db-local --file=src/db/seed.sql
 - PATCH /gastos/:id
 - DELETE /gastos/:id
 
+### Ingresos
+
+- GET /ingresos?periodo_id=
+- GET /ingresos/:id
+- POST /ingresos
+- PATCH /ingresos/:id
+- DELETE /ingresos/:id
+
 ### Ahorros
 
 - GET /ahorros?periodo_id=&moneda=
@@ -180,7 +193,7 @@ npx wrangler d1 execute misfinanzas-db-local --file=src/db/seed.sql
 ### Presupuestos
 
 - GET /presupuestos?periodo_id=
-- POST /presupuestos
+- POST /presupuestos (devuelve `409 Conflict` si el par `(periodo_id, categoria_id)` ya existe)
 - PATCH /presupuestos/:id
 - DELETE /presupuestos/:id
 
@@ -188,6 +201,10 @@ npx wrangler d1 execute misfinanzas-db-local --file=src/db/seed.sql
 
 - GET /resumen/:periodo_id
 - GET /resumen/:periodo_id/comparativa
+
+### Transacciones (Exportación)
+
+- GET /transacciones/exportar?periodo_id=
 
 ## Ejemplos de uso (curl)
 
@@ -240,7 +257,7 @@ curl -X POST http://127.0.0.1:8787/ahorros \
   }'
 ```
 
-### Crear o reemplazar presupuesto
+### Crear presupuesto (actualizar límite con `PATCH /presupuestos/:id`)
 
 ```bash
 curl -X POST http://127.0.0.1:8787/presupuestos \
@@ -267,21 +284,25 @@ curl -X GET http://127.0.0.1:8787/resumen/1/comparativa
 ## Estructura técnica
 
 ```txt
+migrations/                 # migraciones D1 (fuente de verdad del schema)
+scripts/                    # guardas de seed D1 y SCA (seed-d1.sh, test-seed-d1.sh, sca-gate.sh)
 src/
   index.ts                  # bootstrap de Hono y registro de rutas
   db/
-    schema.sql              # schema e inserción inicial de categorías
-    seed.sql                # dataset de prueba
+    schema.sql              # snapshot sincronizado del schema y categorías iniciales
+    seed.sql                # dataset destructivo de prueba (solo local/preview)
   routes/                   # capa HTTP (parámetros, status, contrato)
   services/                 # lógica de negocio y SQL
   schemas/                  # validación Zod
   middlewares/              # validación y error handling
   types/                    # contratos de tipos compartidos
+  utils/                    # generador OOXML .xlsx (fflate)
+tests/                      # suite Vitest + @cloudflare/vitest-plugin (D1 local efímero)
 ```
 
 ## Flujo recomendado para desarrollo
 
-1. Levantar API con npm run dev.
-2. Probar endpoints críticos (health, periodos, gastos, resumen).
-3. Validar casos de error (422, 404, 409).
-4. Ejecutar npm run typecheck antes de abrir PR.
+1. Levantar API con `npm run dev`.
+2. Probar endpoints críticos (`health`, `periodos`, `gastos`, `ingresos`, `resumen`, `transacciones/exportar`).
+3. Validar casos de error (`400`, `404`, `409`, `422`).
+4. Ejecutar `make fmt && make lint && make test && make build` antes de abrir PR.

@@ -49,7 +49,7 @@ Completar IDs en [wrangler.toml](wrangler.toml) usando los valores devueltos por
 
 ## Aplicar migraciones de schema
 
-El schema de D1 está versionado en [migrations/](migrations) (`src/db/schema.sql` es un snapshot sincronizado de referencia; no usar `d1 execute` sobre `schema.sql` porque saltea la tabla `d1_migrations`).
+El schema de D1 está versionado en [migrations/](migrations) (`src/db/schema.sql` es un snapshot sincronizado de referencia; no inicializar la base directamente desde el snapshot porque saltea la tabla `d1_migrations`).
 
 Local:
 
