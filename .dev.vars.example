@@ -1,0 +1,10 @@
+# Local development variables for Wrangler (copy to .dev.vars; NEVER commit .dev.vars)
+# Minimum 32 random characters required for HS256 JWT signing:
+JWT_SECRET=replace-with-a-random-secret-at-least-32-chars-long
+
+# Optional comma-separated list of allowed browser origins (empty denies all browser origins):
+ALLOWED_ORIGINS=http://localhost:8081,http://localhost:19006
+
+# Optional one-time production legacy-period claim (delete secrets after claiming):
+# OWNER_EMAIL=owner@example.com
+# OWNER_CLAIM_TOKEN=replace-with-one-time-claim-token
