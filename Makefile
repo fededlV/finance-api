@@ -26,6 +26,7 @@ fmt-fix:
 
 test:
 	npm test
+	./scripts/test-seed-d1.sh
 
 test-diff:
 	npm run test:diff

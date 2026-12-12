@@ -5,6 +5,8 @@ declare global {
   namespace Cloudflare {
     interface Env extends AppEnv {
       TEST_MIGRATIONS: D1Migration[];
+      TEST_SEED_SQL: string;
+      TEST_MINIMAL_SEED_SQL: string;
     }
   }
 }
