@@ -1,0 +1,4 @@
+# Gitleaks false positives: deterministic test-only fixtures, not real credentials.
+# Fingerprints are commit-scoped; rebasing/squashing these commits requires updating them.
+7721dd08ff42b2bbcecfffdf20281948ad2aa86c:tests/crypto.test.ts:generic-api-key:17
+7a1df4c3fca2130858c37d149a92f76efcebb5f5:vitest.config.ts:generic-api-key:28
