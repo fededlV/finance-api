@@ -5,10 +5,11 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig(async () => {
   const migrationsPath = path.join(import.meta.dirname, 'migrations');
-  const [migrations, seedSql, minimalSeedSql] = await Promise.all([
+  const [migrations, seedSql, minimalSeedSql, schemaSql] = await Promise.all([
     readD1Migrations(migrationsPath),
     readFile(path.join(import.meta.dirname, 'src/db/seed.sql'), 'utf8'),
     readFile(path.join(import.meta.dirname, 'seed.sql'), 'utf8'),
+    readFile(path.join(import.meta.dirname, 'src/db/schema.sql'), 'utf8'),
   ]);
 
   return {
@@ -19,10 +20,15 @@ export default defineConfig(async () => {
           environment: 'local',
         },
         miniflare: {
+          d1Databases: {
+            migrationTestDB: 'migration-test-db',
+            schemaParityDB: 'schema-parity-db',
+          },
           bindings: {
             TEST_MIGRATIONS: migrations,
             TEST_SEED_SQL: seedSql,
             TEST_MINIMAL_SEED_SQL: minimalSeedSql,
+            TEST_SCHEMA_SQL: schemaSql,
           },
         },
       }),
