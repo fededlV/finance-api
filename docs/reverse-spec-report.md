@@ -30,7 +30,7 @@
 
 | Area | Documented Behavior | Actual Code Behavior (`file:line`) | Risk |
 | :--- | :--- | :--- | :--- |
-| Security | — (not documented) | No authentication on any route; CORS reflects **any** `Origin` with `credentials: true` (`src/index.ts:17-28`). Every financial record is readable/writable by anyone who knows the URL, unless protected upstream (e.g. Cloudflare Access). | **High** (Open — P1) |
+| Security | — (not documented) | No authentication on any route; CORS reflects **any** `Origin` with `credentials: true` (`src/index.ts:17-28`). Every financial record is readable/writable by anyone who knows the URL, unless protected upstream (e.g. Cloudflare Access). | **Resolved** (P1.1 `api-auth-multiuser`) |
 | Seed | `src/db/seed.sql` "recommended usage" runs against `misfinanzas-db --remote` | That is the **production** database; the script wipes `periodos`, `gastos`, `ahorros`, `presupuestos` (`src/db/seed.sql:5,8`). | **Resolved** (P0.6 `safe-seed-scripts`) |
 | Current period | Returns the current period | On any DB error `GET /periodos/actual` swallows it and returns a fake period `id: 0` with HTTP 200 (`src/routes/periodos.ts:44`); same pattern in `src/routes/resumen.ts:26`. Clients may write records against period `0`. | **Resolved** (P0.5 `periodo-actual-fail-loudly`) |
 | Budgets | "Upsert" on create (`README.md:16`, `Funcionalidad.md` §4) | Duplicate `(periodo_id, categoria_id)` returns `409` (`src/services/presupuestos.service.ts:95`). | **Resolved** (P0.6 `docs-sync`) |

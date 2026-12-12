@@ -35,7 +35,13 @@
 
 ## Verification Evidence
 - Cross-vendor Spec-Challenge (`T0-R5`, `claude`) → **READY FOR APPROVAL** (0 Blocking, 0 Important; Wrangler 4.83.0 `--dry-run` verified zero warnings with `[[env.local.ratelimits]]`).
-- Waiting for explicit human `Status: Approved` before starting `T1a`.
+- Human `Status: Approved` obtained (`2026-12-11`).
+- `make fmt` → PASS (`oxfmt --check`, 53 files)
+- `make lint` → PASS (`oxlint` 0 warnings/0 errors + `tsc --noEmit`)
+- `make test` → PASS (Vitest 13 files / 40 tests + `./scripts/test-seed-d1.sh` all guard tests passed)
+- `make scan` → PASS (`total_high_critical: 0`, `baseline_count: 0`, `unlisted: []`, `expired: []`)
+- `WRANGLER_SEND_METRICS=false make build` → PASS (`Total Upload: 942.69 KiB / gzip: 158.35 KiB`, `env.financeDB`, `env.AUTH_RATE_LIMITER (20 requests/60s)`, 0 warnings)
+- Pending `T5` cross-vendor adversarial diff review (`claude`).
 
 ## Delegation Sessions
 
