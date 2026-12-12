@@ -33,25 +33,29 @@ export const presupuestosRoutes = new Hono<{ Bindings: Env; Variables: AppVariab
 
 presupuestosRoutes.get('/', async (c) => {
   const periodoId = parseOptionalPositiveInt(c.req.query('periodo_id'), 'periodo_id');
-  const data = await listPresupuestos(c.env.financeDB, periodoId);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await listPresupuestos(c.env.financeDB, usuarioId, periodoId);
   return c.json({ data }, 200);
 });
 
 presupuestosRoutes.post('/', validateBody(createPresupuestoSchema), async (c) => {
   const body = c.get('validatedBody') as CreatePresupuestoInput;
-  const data = await createOrReplacePresupuesto(c.env.financeDB, body);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await createOrReplacePresupuesto(c.env.financeDB, body, usuarioId);
   return c.json({ data }, 201);
 });
 
 presupuestosRoutes.patch('/:id', validateBody(patchPresupuestoSchema), async (c) => {
   const id = parsePositiveInt(c.req.param('id'), 'id');
   const body = c.get('validatedBody') as PatchPresupuestoInput;
-  const data = await patchPresupuesto(c.env.financeDB, id, body);
+  const usuarioId = c.get('authUser')!.id;
+  const data = await patchPresupuesto(c.env.financeDB, id, body, usuarioId);
   return c.json({ data }, 200);
 });
 
 presupuestosRoutes.delete('/:id', async (c) => {
   const id = parsePositiveInt(c.req.param('id'), 'id');
-  await deletePresupuesto(c.env.financeDB, id);
+  const usuarioId = c.get('authUser')!.id;
+  await deletePresupuesto(c.env.financeDB, id, usuarioId);
   return c.body(null, 204);
 });
