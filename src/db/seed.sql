@@ -1,26 +1,32 @@
 -- MisFinanzas - Seed de datos de prueba
 --
--- Uso recomendado:
--- 1) Insertar/reinicializar datos de prueba:
---    npx wrangler d1 execute misfinanzas-db --file=src/db/seed.sql --remote
+-- LOCAL / PREVIEW ONLY — NEVER RUN AGAINST PRODUCTION misfinanzas-db
 --
--- 2) Limpiar cuando quieras (sin insertar):
---    npx wrangler d1 execute misfinanzas-db --command "DELETE FROM presupuestos; DELETE FROM gastos; DELETE FROM ahorros; DELETE FROM periodos; DELETE FROM sqlite_sequence WHERE name IN ('periodos','gastos','ahorros','presupuestos');" --remote
+-- Uso recomendado (siempre mediante el wrapper con guardas):
+-- 1) Insertar/reinicializar datos de prueba en local:
+--    ./scripts/seed-d1.sh --env local
 --
--- Nota: este script REINICIA periodos, gastos, ahorros y presupuestos,
--- y vuelve a insertar datos de prueba.
+-- 2) Insertar/reinicializar datos de prueba en preview (requiere confirmacion explicita):
+--    ./scripts/seed-d1.sh --env preview --i-know-this-wipes-preview
+--
+-- 3) Limpiar datos de prueba sin insertar:
+--    ./scripts/seed-d1.sh --env local --mode reset
+--
+-- Nota: este script REINICIA periodos, gastos, ingresos, ahorros y presupuestos,
+-- y vuelve a insertar datos de prueba (mantiene intacta la tabla categorias).
 
 PRAGMA foreign_keys = ON;
 
 -- 1) Limpiar datos de prueba existentes
 DELETE FROM presupuestos;
 DELETE FROM gastos;
+DELETE FROM ingresos;
 DELETE FROM ahorros;
 DELETE FROM periodos;
 
 -- Reset de autoincrement para IDs predecibles
 DELETE FROM sqlite_sequence
-WHERE name IN ('periodos', 'gastos', 'ahorros', 'presupuestos');
+WHERE name IN ('periodos', 'gastos', 'ingresos', 'ahorros', 'presupuestos');
 
 -- 2) Insertar periodos
 INSERT INTO periodos (id, mes, anio, dinero_inicial, tipo_cambio_usd) VALUES
