@@ -25,6 +25,9 @@ export default defineConfig(async () => {
             schemaParityDB: 'schema-parity-db',
           },
           bindings: {
+            JWT_SECRET: '0123456789abcdef0123456789abcdef-vitest-secret',
+            OWNER_EMAIL: 'owner-reserved@example.com',
+            OWNER_CLAIM_TOKEN: 'owner-claim-secret-token-2026',
             TEST_MIGRATIONS: migrations,
             TEST_SEED_SQL: seedSql,
             TEST_MINIMAL_SEED_SQL: minimalSeedSql,
