@@ -34,7 +34,8 @@ name = "finance-api-local"
 [[env.local.d1_databases]]
 binding = "financeDB"
 database_name = "misfinanzas-db-local"
-database_id = "945048f6-fccd-4f6a-b15f-f227ffddeeda"
+# Local-only sentinel: no remote database has this id, so --env local --remote fails closed. Never replace it with a real id.
+database_id = "00000000-0000-4000-8000-000000000000"
 
 [[env.local.ratelimits]]
 name = "AUTH_RATE_LIMITER"
