@@ -5,8 +5,8 @@
 - Install deps: `make setup` (`npm ci`)
 - Run locally (Cloudflare Worker): `npm run dev`
 - Format check / fix: `make fmt` / `make fmt-fix` (`oxfmt`)
-- Lint + typecheck (strict TS): `make lint` (`oxlint` + `tsc --noEmit`)
-- Automated tests (Vitest + local D1 + seed guard tests): `make test`
+- Lint + typecheck (strict TS): `make lint` (`oxlint` + `tsc --noEmit` + `wrangler.toml` D1 isolation guard)
+- Automated tests (Vitest + local D1 + seed and D1 isolation guard tests): `make test`
 - Dry-run bundle build: `make build`
 - SCA security scan: `make scan`
 - Deploy (production, Ask First): `npm run deploy`

@@ -21,7 +21,8 @@ Editar los placeholders en [wrangler.toml](wrangler.toml):
 
 - REPLACE_WITH_PROD_DB_ID
 - REPLACE_WITH_PREVIEW_DB_ID
-- REPLACE_WITH_LOCAL_DB_ID
+
+No tocar el `database_id` de `env.local`: es un centinela solo local y nunca se reemplaza por un ID real.
 
 ## 3) Aplicar migraciones D1 (local / preview)
 

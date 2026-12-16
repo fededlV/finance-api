@@ -16,9 +16,9 @@ Unified 10-verb Command Contract (`just` primary, `make` fallback — local, hoo
 | Verb | Purpose | Command | Status |
 | :--- | :--- | :--- | :--- |
 | `setup` | Install deps / bootstrap local dev env | `make setup` | Wired (`npm ci`) |
-| `lint` | Static analysis & style checks | `make lint` | Wired (`oxlint` + `tsc --noEmit`) |
+| `lint` | Static analysis & style checks | `make lint` | Wired (`oxlint` + `tsc --noEmit` + `./scripts/check-wrangler-db-isolation.sh`) |
 | `fmt` | Format check (`fmt-fix` to auto-format) | `make fmt` | Wired (`oxfmt --check`; `make fmt-fix` runs `oxfmt --write`) |
-| `test` | Full automated test suite | `make test` | Wired (`vitest run` + `@cloudflare/vitest-plugin` local D1 + `./scripts/test-seed-d1.sh`) |
+| `test` | Full automated test suite | `make test` | Wired (`vitest run` + `@cloudflare/vitest-plugin` local D1 + `./scripts/test-seed-d1.sh` + `./scripts/test-wrangler-db-isolation.sh`) |
 | `test-diff` | Fast targeted tests + diff coverage/mutation | `make test-diff` | Wired (`vitest run --changed --passWithNoTests`) |
 | `build` | Compile / bundle / build artifacts | `make build` | Wired (`wrangler deploy --dry-run`, no upload) |
 | `scan` | Local DevSecOps checks (SCA) | `make scan` | Wired (`./scripts/sca-gate.sh` against `.github/sca-baseline.json`; CI adds Gitleaks + CodeQL) |
@@ -96,6 +96,7 @@ Changes MUST preserve these unless an approved spec says otherwise:
 5. **Current period uses UTC** month/year (`getUTCMonth`), and `GET /periodos/actual` auto-creates it.
 6. **Response envelope:** CRUD endpoints return `{ data }`; `/resumen/*` returns the object directly; errors return `{ error, details? }`. Validation errors are `422` with Zod `flatten()` details; invalid ids are `400`.
 7. **Layering:** `routes/*` own HTTP concerns (params, status, shape) → `validateBody` → `services/*` own SQL and constraint mapping → D1. No SQL in routes.
+8. **`env.local` D1 is local-only.** The `[[env.local.d1_databases]]` `database_id` must stay the sentinel `00000000-0000-4000-8000-000000000000` so `--env local --remote` fails closed, and the production, preview, and local ids must stay pairwise distinct. Enforced by `scripts/check-wrangler-db-isolation.sh` (`make lint`).
 
 ## Structure
 
@@ -110,7 +111,7 @@ Changes MUST preserve these unless an approved spec says otherwise:
 - `src/db/schema.sql`: Synchronized full schema reference snapshot (must stay in sync with `migrations/`; bootstrap DBs via `wrangler d1 migrations apply`, not `d1 execute`).
 - `src/db/seed.sql`: **Destructive** test-data seed (wipes periods, expenses, incomes, savings, budgets; resets `sqlite_sequence`). Local/preview only via `./scripts/seed-d1.sh`.
 - `seed.sql`: Minimal non-destructive seed (`INSERT OR IGNORE` period id 1). Local/preview only via `./scripts/seed-d1.sh --env local --mode minimal`.
-- `scripts/`: Repo guard & DevSecOps scripts (`sca-gate.sh`, `seed-d1.sh`, `test-seed-d1.sh`).
+- `scripts/`: Repo guard & DevSecOps scripts (`sca-gate.sh`, `seed-d1.sh`, `test-seed-d1.sh`, `check-wrangler-db-isolation.sh`, `test-wrangler-db-isolation.sh`).
 - `tests/`: Characterization test suite (Vitest + `@cloudflare/vitest-plugin` against ephemeral local D1).
 - `.github/workflows/`: GitHub Actions CI (`ci.yml`: fmt, lint, test, dry-run build, baseline-gated SCA) and DevSecOps (`security.yml`: Gitleaks CLI + CodeQL SAST), plus `.github/dependabot.yml` (`github-actions`).
 - `specs/`: Change specifications (`specs/<change>/{spec.md,tasks.md,handoff.md}`)
@@ -138,4 +139,4 @@ Changes MUST preserve these unless an approved spec says otherwise:
   - Pass `--dangerously-skip-permissions` or `--yolo` to delegated CLI runs.
   - Commit secrets, tokens, or unverified test claims.
   - Run `src/db/seed.sql` (or its cleanup `DELETE` command) against the production database.
-  - Print or commit D1 `database_id` values or Cloudflare account identifiers outside `wrangler.toml`.
+  - Print or commit real (non-sentinel) D1 `database_id` values or Cloudflare account identifiers outside `wrangler.toml`.
