@@ -224,7 +224,7 @@ Protect all financial data in `finance-api` with first-party multi-user authenti
 - **D1 migration `ON DELETE CASCADE` hazard (B1):** Solved by backup → rebuild → restore inside `0002` and proved falsifiably by S7 on a dedicated un-migrated `migrationTestDB` D1 binding.
 - **Workers CPU budget & brute-force protection (I6):** PBKDF2-SHA256 at `100_000` iterations requires Workers Paid plan CPU limits (Free plan's 10ms limit can fail with 1102). Native `[[ratelimits]]` (`AUTH_RATE_LIMITER`) protects `/auth/login`, `/auth/register`, and `/auth/refresh` on `*.workers.dev` without requiring a custom zone. Confirm Workers Paid plan before production deploy.
 - **Ordered Production Rollout Runbook (I7, human-executed):**
-  1. **(Ask First, per Amendment 1)** Rehearse `0002` on an isolated local D1 loaded with a production export, following §4.2. Every gate must pass before continuing.
+  1. **(Ask First, per Amendment 1)** Rehearse `0002` on an isolated local D1 loaded with a production export, following §4.2. The owner check in §4.2 and every gate must pass before continuing.
   2. Confirm the Cloudflare account is on Workers Paid plan (for PBKDF2 100k CPU budget and `[[ratelimits]]`).
   3. Capture a D1 Time Travel bookmark on `misfinanzas-db` before touching production.
   4. Set production secrets via `wrangler secret put`: `JWT_SECRET` (>= 32 random chars), `OWNER_EMAIL`, `OWNER_CLAIM_TOKEN`, and `ALLOWED_ORIGINS` (if any web client is needed).
@@ -248,9 +248,12 @@ Changes only runbook step 1 in §3. Steps 2–6, the rollback path, the migratio
 
 ### 4.2 Local rehearsal (replaces step 1)
 
-The export contains real financial data: keep it outside the repository, never commit or upload it, and delete it when finished. Run from the repository root in a single `bash` session.
+**Prerequisite (owner check, blocking):** confirm in the app that the initial amount of the period created on `2026-05-26` is correct. It was created close to the switch from decimal to integer amounts, so it may be stored in pesos instead of cents. If it is wrong, stop and correct it before rehearsing.
+
+The export contains real financial data: keep it outside the repository and never commit or upload it. Run the block in `bash` from the repository root. The outer parentheses run it in a subshell, so the `EXIT` trap deletes all exported data as soon as it ends, on success or failure.
 
 ```bash
+(
 set -euo pipefail
 umask 077
 export WRANGLER_SEND_METRICS=false
@@ -259,6 +262,14 @@ trap 'rm -rf "$work"' EXIT
 local_d1() { npx --no-install wrangler d1 "$@" --env local --local --persist-to "$work/state"; }
 counts="SELECT (SELECT COUNT(*) FROM periodos) AS periodos, (SELECT COUNT(*) FROM gastos) AS gastos, (SELECT COUNT(*) FROM ingresos) AS ingresos, (SELECT COUNT(*) FROM ahorros) AS ahorros, (SELECT COUNT(*) FROM presupuestos) AS presupuestos, (SELECT TOTAL(monto) FROM gastos) AS total_gastos, (SELECT TOTAL(monto) FROM ingresos) AS total_ingresos, (SELECT TOTAL(monto) FROM ahorros) AS total_ahorros, (SELECT TOTAL(dinero_inicial) FROM periodos) AS total_inicial"
 snapshot() { jq -ce '.[0].results[0]'; }
+dump_rows() {
+  local table columns
+  for table in periodos gastos ingresos ahorros presupuestos; do
+    columns="*"
+    [ "$table" != periodos ] || columns="id, mes, anio, dinero_inicial, tipo_cambio_usd, creado_en"
+    local_d1 execute misfinanzas-db-local --json --command "SELECT $columns FROM $table ORDER BY id" | jq -ce '.[0].results'
+  done
+}
 
 # Ask First: these three commands read production.
 npx --no-install wrangler d1 export misfinanzas-db --env="" --remote --no-data --output "$work/schema.sql"
@@ -277,14 +288,16 @@ cmp "$work/prod.json" "$work/before.json"
 pending="$(local_d1 migrations list misfinanzas-db-local | grep -oE '[0-9]{4}_[a-z0-9_]+\.sql')"
 [ "$pending" = "0002_add_auth_multiuser.sql" ]
 
+dump_rows > "$work/rows-before.json"
 local_d1 migrations apply misfinanzas-db-local
 
-# Gate C: same counts and totals, no foreign key violations, no period claimed yet.
-local_d1 execute misfinanzas-db-local --json --command "$counts" | snapshot > "$work/after.json"
-cmp "$work/before.json" "$work/after.json"
+# Gate C: every pre-existing row and column is unchanged, no foreign key violations, no period claimed yet.
+dump_rows > "$work/rows-after.json"
+cmp "$work/rows-before.json" "$work/rows-after.json"
 local_d1 execute misfinanzas-db-local --json --command "PRAGMA foreign_key_check" | jq -e '.[0].results == []'
 local_d1 execute misfinanzas-db-local --json --command "SELECT COUNT(usuario_id) AS owned FROM periodos" | jq -e '.[0].results[0].owned == 0'
 echo "Rehearsal: OK"
+)
 ```
 
 - **Pass:** the script prints `Rehearsal: OK`. Any other outcome stops the rollout.
@@ -295,4 +308,3 @@ echo "Rehearsal: OK"
 
 - `0003`: convert the remaining `REAL` money columns to `INTEGER`. Separate Tier 3 spec.
 - Decide whether to recreate the preview environment or remove `[env.preview]` and its documentation. Separate Tier 3 spec, because it touches `wrangler.toml`.
-- Owner check before rollout: confirm the initial amount of the period created on `2026-05-26`, close to the switch from decimal to integer amounts.
