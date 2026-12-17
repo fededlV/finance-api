@@ -68,8 +68,8 @@ curl -X GET http://127.0.0.1:8787/health
 - `make setup`: instala dependencias (`npm ci`).
 - `npm run dev`: ejecuta Worker local.
 - `make fmt` / `make fmt-fix`: verifica o corrige formato (`oxfmt`).
-- `make lint`: ejecuta `oxlint` + `tsc --noEmit`.
-- `make test`: ejecuta Vitest (D1 local efímero) y tests de guardas de `scripts/seed-d1.sh`.
+- `make lint`: ejecuta `oxlint`, `tsc --noEmit` y la guarda de aislamiento D1 de `wrangler.toml`.
+- `make test`: ejecuta Vitest (D1 local efímero) y tests de guardas de `scripts/seed-d1.sh` y `scripts/check-wrangler-db-isolation.sh`.
 - `make scan`: auditoría SCA de dependencias de producción.
 - `make build`: dry-run del bundle del Worker sin subir a Cloudflare.
 - `npm run deploy`: despliega a Cloudflare (producción, requiere aprobación humana).
@@ -81,7 +81,16 @@ La configuración de bindings está en [wrangler.toml](wrangler.toml) y contempl
 
 - Producción (default): misfinanzas-db
 - Preview: misfinanzas-db-preview
-- Local: misfinanzas-db-local
+- Local: misfinanzas-db-local (solo local: `database_id` centinela, `--env local --remote` falla por diseño)
+
+> **`env.local` es solo local.** Su `database_id` en `wrangler.toml` es el centinela `00000000-0000-4000-8000-000000000000`: ninguna base remota tiene ese id, así que cualquier comando con `--env local --remote` falla a propósito. `make lint` lo verifica con `./scripts/check-wrangler-db-isolation.sh`.
+>
+> **Reconstrucción única tras actualizar:** el archivo SQLite local cambia de nombre al cambiar el id, así que la base local arranca vacía (el archivo viejo queda intacto en `.wrangler/state/`). Reconstruir con:
+>
+> ```bash
+> npx wrangler d1 migrations apply misfinanzas-db-local --env local --local
+> ./scripts/seed-d1.sh --env local
+> ```
 
 Comandos útiles:
 
@@ -289,7 +298,7 @@ curl -X GET http://127.0.0.1:8787/resumen/1/comparativa
 
 ```txt
 migrations/                 # migraciones D1 (fuente de verdad del schema)
-scripts/                    # guardas de seed D1 y SCA (seed-d1.sh, test-seed-d1.sh, sca-gate.sh)
+scripts/                    # guardas de seed D1 y SCA (seed-d1.sh, test-seed-d1.sh, check-wrangler-db-isolation.sh, test-wrangler-db-isolation.sh, sca-gate.sh)
 src/
   index.ts                  # bootstrap de Hono y registro de rutas
   db/

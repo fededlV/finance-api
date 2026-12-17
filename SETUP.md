@@ -37,15 +37,11 @@ Preview:
 npx wrangler d1 create misfinanzas-db-preview
 ```
 
-Local dedicada (opcional):
-
-```bash
-npx wrangler d1 create misfinanzas-db-local
-```
+Local: no se crea ninguna base remota. `env.local` usa un `database_id` centinela y solo funciona con `--local`.
 
 ### 3) Actualizar binding DB
 
-Completar IDs en [wrangler.toml](wrangler.toml) usando los valores devueltos por `wrangler d1 create`.
+Completar solo los IDs de producción y preview en [wrangler.toml](wrangler.toml) usando los valores devueltos por `wrangler d1 create`. Nunca reemplazar el centinela de `env.local`.
 
 ## Variables y secretos de autenticación
 
@@ -66,6 +62,15 @@ Local (usar siempre `--local`, nunca `--remote` con `--env local`):
 ```bash
 npx wrangler d1 migrations apply misfinanzas-db-local --env local --local
 ```
+
+> **`env.local` es solo local.** Su `database_id` en `wrangler.toml` es el centinela `00000000-0000-4000-8000-000000000000`: ninguna base remota tiene ese id, así que cualquier comando con `--env local --remote` falla a propósito. `make lint` lo verifica con `./scripts/check-wrangler-db-isolation.sh`.
+>
+> **Reconstrucción única tras actualizar:** el archivo SQLite local cambia de nombre al cambiar el id, así que la base local arranca vacía (el archivo viejo queda intacto en `.wrangler/state/`). Reconstruir con:
+>
+> ```bash
+> npx wrangler d1 migrations apply misfinanzas-db-local --env local --local
+> ./scripts/seed-d1.sh --env local
+> ```
 
 Preview:
 
@@ -94,8 +99,8 @@ Nunca ejecutar seeds destructivos contra producción. Usar siempre el wrapper co
 - `make setup`: instala dependencias (`npm ci`).
 - `npm run dev`: ejecuta Worker en local.
 - `make fmt` / `make fmt-fix`: verifica o corrige formato (`oxfmt`).
-- `make lint`: ejecuta `oxlint` y `tsc --noEmit`.
-- `make test`: ejecuta Vitest (D1 local efímero) y tests de guardas de `scripts/seed-d1.sh`.
+- `make lint`: ejecuta `oxlint`, `tsc --noEmit` y la guarda de aislamiento D1 de `wrangler.toml`.
+- `make test`: ejecuta Vitest (D1 local efímero) y tests de guardas de `scripts/seed-d1.sh` y `scripts/check-wrangler-db-isolation.sh`.
 - `make scan`: auditoría SCA de dependencias de producción.
 - `make build`: dry-run del bundle del Worker sin subir a Cloudflare.
 - `npm run deploy`: despliegue a Cloudflare (producción, requiere aprobación humana).

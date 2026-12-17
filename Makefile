@@ -13,10 +13,11 @@ help:
 setup:
 	npm ci
 
-# Lint (oxlint) + TypeScript typecheck.
+# Lint (oxlint) + TypeScript typecheck + wrangler.toml D1 isolation guard.
 lint:
 	npm run lint
 	npm run typecheck
+	./scripts/check-wrangler-db-isolation.sh
 
 fmt:
 	npm run fmt:check
@@ -27,6 +28,7 @@ fmt-fix:
 test:
 	npm test
 	./scripts/test-seed-d1.sh
+	./scripts/test-wrangler-db-isolation.sh
 
 test-diff:
 	npm run test:diff
