@@ -1,7 +1,7 @@
 # Spec: Multi-User Authentication, Data Isolation & CORS Hardening (`finance-api`)
 
 - **Change:** `api-auth-multiuser` (P1.1)
-- **Status:** Approved
+- **Status:** Approved (human, `2026-12-11`); **Amendment 1: Proposed** (`2026-12-17`, see §4 — do not run the rollout until approved)
 - **Risk Tier:** Tier 3 (Critical — modifies `migrations/**`, `src/db/schema.sql`, `src/index.ts`, `src/middlewares/**`, `src/types/env.d.ts`, `wrangler.toml`, and adds `src/routes/auth.ts` / `src/services/auth.service.ts` / `src/middlewares/auth.middleware.ts`, matching multiple High-Risk Surfaces in `AGENTS.md`)
 - **Date:** `2026-12-11`
 - **ADR:** [docs/adr/0001-multiuser-auth-and-cors.md](../../docs/adr/0001-multiuser-auth-and-cors.md)
@@ -224,7 +224,7 @@ Protect all financial data in `finance-api` with first-party multi-user authenti
 - **D1 migration `ON DELETE CASCADE` hazard (B1):** Solved by backup → rebuild → restore inside `0002` and proved falsifiably by S7 on a dedicated un-migrated `migrationTestDB` D1 binding.
 - **Workers CPU budget & brute-force protection (I6):** PBKDF2-SHA256 at `100_000` iterations requires Workers Paid plan CPU limits (Free plan's 10ms limit can fail with 1102). Native `[[ratelimits]]` (`AUTH_RATE_LIMITER`) protects `/auth/login`, `/auth/register`, and `/auth/refresh` on `*.workers.dev` without requiring a custom zone. Confirm Workers Paid plan before production deploy.
 - **Ordered Production Rollout Runbook (I7, human-executed):**
-  1. **(Ask First — human-executed)** Export a copy of production data (`npx wrangler d1 export misfinanzas-db --remote`), load it into `--env preview`, apply `migrations/0002_add_auth_multiuser.sql`, and verify row counts + `PRAGMA foreign_key_check`.
+  1. **(Ask First, per Amendment 1)** Rehearse `0002` on an isolated local D1 loaded with a production export, following §4.2. Every gate must pass before continuing.
   2. Confirm the Cloudflare account is on Workers Paid plan (for PBKDF2 100k CPU budget and `[[ratelimits]]`).
   3. Capture a D1 Time Travel bookmark on `misfinanzas-db` before touching production.
   4. Set production secrets via `wrangler secret put`: `JWT_SECRET` (>= 32 random chars), `OWNER_EMAIL`, `OWNER_CLAIM_TOKEN`, and `ALLOWED_ORIGINS` (if any web client is needed).
@@ -234,3 +234,65 @@ Protect all financial data in `finance-api` with first-party multi-user authenti
   - Code rollback via `git revert` + redeploy is safe **only while the owner is the sole registered user** (the old unauthenticated Worker remains compatible with nullable `usuario_id`).
   - **Once a second user has registered, NEVER roll back to the unauthenticated Worker** (it would expose all users' data and cross-leak `WHERE mes = ? AND anio = ?` periods); instead roll forward with a fix or take the Worker offline for maintenance.
   - Rolling back the schema itself requires restoring the D1 Time Travel bookmark (which drops all writes made after the bookmark).
+
+## 4. Amendment 1 — Production Rollout Runbook (`2026-12-17`, Proposed)
+
+Changes only runbook step 1 in §3. Steps 2–6, the rollback path, the migration, and the application code are unchanged.
+
+### 4.1 Findings (read-only pre-rollout review, `2026-12-17`)
+
+- **No preview environment exists.** The preview `database_id` in `wrangler.toml` was not found in the owner's account (API code `7404`), so the original step 1 cannot run.
+- **Preview Worker removed.** `finance-api-preview` ran pre-auth code bound to the **production** D1. Protecting only `finance-api` would have left it as an unauthenticated path to production data. It was deleted with human approval on `2026-12-17`. Do not redeploy `--env preview` until a separate preview database exists and the binding is verified.
+- **Production is ready for `0002`.** `0000` and `0001` are recorded in `d1_migrations`, column order matches, and there are no orphan rows. Baseline: 8 `periodos`, 206 `gastos`, 20 `ingresos`, 1 `ahorros`, 0 `presupuestos`.
+- **Money columns are `REAL` in production.** This affects `gastos.monto`, `ahorros.monto`, `presupuestos.monto_limite`, and `periodos.dinero_inicial`. The tables predate `0000`, and `CREATE TABLE IF NOT EXISTS` does not alter existing tables. No stored amount has decimals, so this does not block the rollout. `0002` rebuilds only `periodos` with `INTEGER`.
+
+### 4.2 Local rehearsal (replaces step 1)
+
+The export contains real financial data: keep it outside the repository, never commit or upload it, and delete it when finished. Run from the repository root in a single `bash` session.
+
+```bash
+set -euo pipefail
+umask 077
+export WRANGLER_SEND_METRICS=false
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+local_d1() { npx --no-install wrangler d1 "$@" --env local --local --persist-to "$work/state"; }
+counts="SELECT (SELECT COUNT(*) FROM periodos) AS periodos, (SELECT COUNT(*) FROM gastos) AS gastos, (SELECT COUNT(*) FROM ingresos) AS ingresos, (SELECT COUNT(*) FROM ahorros) AS ahorros, (SELECT COUNT(*) FROM presupuestos) AS presupuestos, (SELECT TOTAL(monto) FROM gastos) AS total_gastos, (SELECT TOTAL(monto) FROM ingresos) AS total_ingresos, (SELECT TOTAL(monto) FROM ahorros) AS total_ahorros, (SELECT TOTAL(dinero_inicial) FROM periodos) AS total_inicial"
+snapshot() { jq -ce '.[0].results[0]'; }
+
+# Ask First: these three commands read production.
+npx --no-install wrangler d1 export misfinanzas-db --env="" --remote --no-data --output "$work/schema.sql"
+npx --no-install wrangler d1 export misfinanzas-db --env="" --remote --no-schema --output "$work/data.sql"
+npx --no-install wrangler d1 execute misfinanzas-db --env="" --remote --json --command "$counts" | snapshot > "$work/prod.json"
+
+# Load the schema first, then the data.
+local_d1 execute misfinanzas-db-local --file "$work/schema.sql"
+local_d1 execute misfinanzas-db-local --file "$work/data.sql"
+
+# Gate A: the local copy matches production.
+local_d1 execute misfinanzas-db-local --json --command "$counts" | snapshot > "$work/before.json"
+cmp "$work/prod.json" "$work/before.json"
+
+# Gate B: 0002 is the only pending migration.
+pending="$(local_d1 migrations list misfinanzas-db-local | grep -oE '[0-9]{4}_[a-z0-9_]+\.sql')"
+[ "$pending" = "0002_add_auth_multiuser.sql" ]
+
+local_d1 migrations apply misfinanzas-db-local
+
+# Gate C: same counts and totals, no foreign key violations, no period claimed yet.
+local_d1 execute misfinanzas-db-local --json --command "$counts" | snapshot > "$work/after.json"
+cmp "$work/before.json" "$work/after.json"
+local_d1 execute misfinanzas-db-local --json --command "PRAGMA foreign_key_check" | jq -e '.[0].results == []'
+local_d1 execute misfinanzas-db-local --json --command "SELECT COUNT(usuario_id) AS owned FROM periodos" | jq -e '.[0].results[0].owned == 0'
+echo "Rehearsal: OK"
+```
+
+- **Pass:** the script prints `Rehearsal: OK`. Any other outcome stops the rollout.
+- **Why Gates A and B are mandatory:** in a synthetic trial, a single-file import failed because child rows were loaded before `periodos` existed. `migrations apply` then succeeded on an **empty** database, which looks like a passing rehearsal.
+- **Baseline drift:** production may change after this review. Compare against `prod.json`, not the counts in §4.1.
+
+### 4.3 Follow-ups (out of scope)
+
+- `0003`: convert the remaining `REAL` money columns to `INTEGER`. Separate Tier 3 spec.
+- Decide whether to recreate the preview environment or remove `[env.preview]` and its documentation. Separate Tier 3 spec, because it touches `wrangler.toml`.
+- Owner check before rollout: confirm the initial amount of the period created on `2026-05-26`, close to the switch from decimal to integer amounts.

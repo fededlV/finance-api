@@ -4,6 +4,7 @@
 - **Risk Tier:** Tier 3 (Critical)
 - **Author Vendor:** Antigravity / Gemini
 - **Reviewer:** Claude Code (`architect/spec-challenge` + `reviewer/adversarial-diff-review`)
+- **Rollout:** Not started. Runbook Amendment 1 (`spec.md` §4) proposed on `2026-12-17` and awaiting human approval. The `finance-api-preview` Worker was deleted on `2026-12-17` with human approval.
 
 ## Context & Decisions
 - **P1 Phasing:** P1.1 (`finance-api` multi-user auth + CORS) → P1.2 (`finance-app` auth client + `expo-secure-store` + untrack `.env.*`) → P1.3 (`finance-app` biometric lock + privacy mode).
