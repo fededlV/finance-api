@@ -96,7 +96,7 @@ Changes MUST preserve these unless an approved spec says otherwise:
 5. **Current period uses UTC** month/year (`getUTCMonth`), and `GET /periodos/actual` auto-creates it.
 6. **Response envelope:** CRUD endpoints return `{ data }`; `/resumen/*` returns the object directly; errors return `{ error, details? }`. Validation errors are `422` with Zod `flatten()` details; invalid ids are `400`.
 7. **Layering:** `routes/*` own HTTP concerns (params, status, shape) → `validateBody` → `services/*` own SQL and constraint mapping → D1. No SQL in routes.
-8. **`env.local` D1 is local-only.** The `[[env.local.d1_databases]]` `database_id` must stay the sentinel `00000000-0000-4000-8000-000000000000` so `--env local --remote` fails closed, and the production, preview, and local ids must stay pairwise distinct. Enforced by `scripts/check-wrangler-db-isolation.sh` (`make lint`).
+8. **`env.local` D1 is local-only.** The `[[env.local.d1_databases]]` `database_id` must stay the sentinel `00000000-0000-4000-8000-000000000000` so `--env local --remote` fails closed, and the production, preview, and local ids must stay pairwise distinct. `preview_database_id` is rejected in `env.local` and `env.preview`, because Wrangler uses it as the database for `wrangler dev`. Enforced by `scripts/check-wrangler-db-isolation.sh` (`make lint`).
 
 ## Structure
 

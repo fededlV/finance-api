@@ -10,8 +10,8 @@
 
 ## Decision
 
-1. Set the `env.local` `database_id` to the fixed sentinel `00000000-0000-4000-8000-000000000000`. It is a syntactically valid UUIDv4 that no Cloudflare-issued (random) ID can match, so `--env local --remote` is expected to fail closed with a "database not found"-class error (not yet confirmed against the Cloudflare API; see S6 in the spec). `--env local --local` keeps working, because Miniflare only uses the ID to name the local SQLite file.
-2. Add a static guard, `scripts/check-wrangler-db-isolation.sh`, run by `make lint` (and therefore CI). It requires the production, preview, and local IDs to be present, single, non-empty, and pairwise distinct, and the local ID to equal the sentinel. Comparison is case-insensitive, and only double-quoted values are accepted. It never prints an ID. Synthetic-fixture self-tests run in `make test`.
+1. Set the `env.local` `database_id` to the fixed sentinel `00000000-0000-4000-8000-000000000000`. It is a syntactically valid UUIDv4 that no Cloudflare-issued (random) ID can match, so `--env local --remote` fails closed. Confirmed on `2026-12-16` with a read-only query: the Cloudflare API answered that the database could not be found (code `7404`). `--env local --local` keeps working, because Miniflare only uses the ID to name the local SQLite file.
+2. Add a static guard, `scripts/check-wrangler-db-isolation.sh`, run by `make lint` (and therefore CI). It requires the production, preview, and local IDs to be present, single, non-empty, and pairwise distinct, and the local ID to equal the sentinel. Comparison is case-insensitive, and only double-quoted values are accepted. `preview_database_id` is rejected in `env.local` and `env.preview`, because Wrangler uses it as the database for `wrangler dev` and it could point back to production. It never prints an ID. Synthetic-fixture self-tests run in `make test`.
 
 ## Alternatives Considered
 
