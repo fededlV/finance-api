@@ -1,6 +1,6 @@
 # Handoff: `env-local-d1-isolation` (`finance-api`)
 
-- **Current Phase:** Verified (`2026-12-16`) — Amendment 1 approved by human and built; T4 round 2 (Gemini) returned PASS with no blocking defects. Pending: commits and PR.
+- **Current Phase:** Verified (`2026-12-16`) — Amendment 1 approved by human and built; T4 round 2 (Gemini) returned PASS with no blocking defects. Merged in PR #8 (`7e294d4`). Review follow-ups: `specs/d1-isolation-guard-hardening/`.
 - **Risk Tier:** Tier 3 (Critical)
 - **Author Vendor:** Claude Code
 - **Reviewer:** Gemini (`architect/spec-challenge` + `reviewer/adversarial-diff-review`) — cross-vendor
@@ -25,7 +25,7 @@
 - **S3:** self-tests pass; the guard exits `1` on `main`'s `wrangler.toml` without printing an ID; both scripts are `100755`.
 - **S4:** `make fmt`, `lint`, `test`, `scan`, and `build` exit `0`; Vitest 13 files / 40 tests.
 - **S5:** S5a matches only the sentinel; S5b prints `S5b: OK (2 ids checked)`; S5c has no matches.
-- **S6:** not executed (optional, Ask First).
+- **S6 (`2026-12-16`, human-approved, after the review):** `wrangler d1 execute misfinanzas-db-local --env local --remote --command "SELECT 1"` failed with `The database 00000000-0000-4000-8000-000000000000 could not be found [code: 7404]`. The process exit code was not captured.
 
 ## Delegation Sessions
 
