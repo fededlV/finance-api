@@ -29,7 +29,7 @@
   - Native rate limiting on `*.workers.dev`, immediate refresh-token revocation on logout/logout-all/theft, 10-second mobile retry resilience, and 90-day absolute session expiration.
   - Non-destructive migration path for existing production data with protected owner backfill.
 - **Negative / Tradeoffs:**
-  - `PBKDF2-SHA256` at `100_000` iterations requires Workers Paid plan CPU limits (Free plan's 10ms limit can fail with 1102) and is weaker than Argon2id on offline GPU cracking (mitigated by 16-byte salts, native `[[ratelimits]]` on `/auth/*`, and future upgradeability via the stored `pbkdf2_sha256$100000$...` algorithm prefix).
+  - `PBKDF2-SHA256` at `100_000` iterations exceeds the Workers Free plan's 10ms CPU limit and can fail with 1102 (see Amendment 2 in `specs/api-auth-multiuser/spec.md` §5 for running on Free) and is weaker than Argon2id on offline GPU cracking (mitigated by 16-byte salts, native `[[ratelimits]]` on `/auth/*` once its enforcement passes the check in §5.3 of that spec, and future upgradeability via the stored `pbkdf2_sha256$100000$...` algorithm prefix).
   - `POST /auth/logout-all` revokes refresh tokens immediately, but already-issued stateless access tokens remain valid until their `exp` (up to `900s` / 15 minutes).
   - Returning `409 'El email ya esta registrado.'` on `POST /auth/register` discloses whether an email is registered (accepted UX tradeoff for a personal finance app; login remains anti-enumeration with generic `401` + dummy PBKDF2 work).
   - Opportunistic cleanup purges expired/revoked refresh tokens after 7 days; replaying a purged token returns `401` without triggering family revocation (accepted tradeoff).

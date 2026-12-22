@@ -51,7 +51,7 @@ Copiar `.dev.vars.example` a `.dev.vars` (nunca commitear `.dev.vars`) para desa
 - `ALLOWED_ORIGINS`: lista opcional separada por comas de orígenes web permitidos (vacío rechaza todos los orígenes web; los clientes móviles nativos sin `Origin` funcionan normalmente).
 - `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN`: secretos temporales de un solo uso para reclamar períodos legacy en producción durante el rollout inicial (borrar con `wrangler secret delete` una vez reclamados).
 
-En preview/producción configurar con `npx wrangler secret put <NOMBRE>` (y verificar que la cuenta esté en **Workers Paid** para el presupuesto de CPU de PBKDF2 100k y `[[ratelimits]]`).
+En preview/producción configurar con `npx wrangler secret put <NOMBRE>` (el proyecto usa **Workers Free**; ver el riesgo de CPU de PBKDF2 100k y la verificación de `[[ratelimits]]` en `specs/api-auth-multiuser/spec.md` §5).
 
 ## Aplicar migraciones de schema
 
