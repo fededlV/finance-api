@@ -311,7 +311,7 @@ echo "Rehearsal: OK"
 
 ## 5. Amendment 2 — Rollout on the Workers Free Plan (`2026-12-22`, Proposed)
 
-Replaces runbook step 2 in §3, which required Workers Paid, adds a login check to step 6, and adds a warning about export URLs to §4.2. The other steps, the rollback path, the migration, and the application code are unchanged.
+Replaces runbook step 2 in §3, which required Workers Paid, adds a login check to step 6, and adds a warning about export URLs to §4.2. For error 1102 only, §5.4 replaces the code rollback in §3. The other steps, the migration, and the application code are unchanged.
 
 ### 5.1 Evidence (`2026-12-22`)
 
@@ -340,15 +340,31 @@ The test did not include Hono or the D1 queries that the real endpoints run. The
 2. Send about 3 requests per second for 3 minutes from one location, and count the `200` and `429` responses per minute.
 3. Delete the Worker and confirm that it no longer exists.
 
-- **Pass:** at most 40 requests get `200` in the second minute, and at most 40 in the third. That is twice the configured limit, to allow for approximate counting, out of about 180 requests per minute.
+- **Pass:** the second and the third minute each have at least 150 responses, all of them `200` or `429`, and at most 40 are `200`. Forty is twice the configured limit, to allow for approximate counting. If there are fewer responses or other errors, the run is invalid: fix the cause and repeat it.
 - **Fail:** stop the rollout. Write a Tier 3 spec for another protection, such as a D1-backed limiter or closing registration after the owner registers.
 - **In both cases:** the owner uses a long, unique password.
 
-### 5.4 Login check after the deploy (part of step 6)
+### 5.4 Register and login check after the deploy (part of step 6)
 
-1. Run `npx --no-install wrangler tail finance-api --status error` to see failed requests.
-2. In the app, the owner logs out and logs in 5 times, waiting at least 10 seconds between attempts.
+1. In a second terminal, run `npx --no-install wrangler tail finance-api --status error`. Error 1102 appears there as an exceeded CPU limit.
+2. Register the owner. If it fails with error 1102, retry at least 1 minute later.
+3. Run this block in `bash`. It logs in 5 times, 1 minute apart, without closing the session in the app. It does not print or save the password or the tokens.
 
-- **Pass:** all 5 logins succeed. If any fails with error 1102, do not delete the owner secrets or announce the rollout as complete until the cause is known.
-- **Fallback trigger, now or later:** 3 logins in a row fail with error 1102, at least 1 minute apart. This starts the migration spec in §5.2.
-- **Until the migration is ready:** stay logged in on devices that still have a session, and keep the data in D1, where it can still be exported. Do not roll back to the old Worker to recover access: it has no authentication, so it would expose the data again, and the P1.2 app needs the `/auth` endpoints.
+```bash
+(
+set -euo pipefail
+read -rp "API URL: " api
+read -rp "Email: " email
+read -rsp "Password: " password; echo
+for i in 1 2 3 4 5; do
+  [ "$i" = 1 ] || sleep 60
+  EMAIL="$email" PASSWORD="$password" jq -n '{email: env.EMAIL, password: env.PASSWORD}' |
+    curl -sS -o /dev/null -w "login $i: %{http_code}\n" --json @- "$api/auth/login" || true
+done
+)
+```
+
+- **Pass:** all 5 logins return `200`.
+- **Any other result:** keep the owner secrets, find the cause, and repeat the whole block until it passes.
+- **Fallback trigger, now or later:** 3 register or login attempts in a row fail with error 1102, at least 1 minute apart. This starts the migration spec in §5.2.
+- **Until the migration is ready:** keep existing app sessions open. The data stays in D1, claimed or not, and can still be exported. For error 1102, do not use the code rollback in §3: the old Worker has no authentication, so it would expose the data again, and the P1.2 app needs the `/auth` endpoints.
