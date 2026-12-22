@@ -222,14 +222,14 @@ Protect all financial data in `finance-api` with first-party multi-user authenti
 ## 3. Risks, Mitigations & Production Rollout Runbook
 
 - **D1 migration `ON DELETE CASCADE` hazard (B1):** Solved by backup → rebuild → restore inside `0002` and proved falsifiably by S7 on a dedicated un-migrated `migrationTestDB` D1 binding.
-- **Workers CPU budget & brute-force protection (I6):** PBKDF2-SHA256 at `100_000` iterations exceeds the Workers Free plan's 10ms CPU limit and can fail with error 1102. Running on Free is an accepted risk (Amendment 2, §5.2). Native `[[ratelimits]]` (`AUTH_RATE_LIMITER`) protects `/auth/login`, `/auth/register`, and `/auth/refresh` on `*.workers.dev` without requiring a custom zone, but its enforcement must be verified before production deploy (§5.3).
+- **Workers CPU budget & brute-force protection (I6):** PBKDF2-SHA256 at `100_000` iterations exceeds the Workers Free plan's 10ms CPU limit and can fail with error 1102. Amendment 2 (§5.2) covers running on Free and its accepted risk. Native `[[ratelimits]]` (`AUTH_RATE_LIMITER`) protects `/auth/login`, `/auth/register`, and `/auth/refresh` on `*.workers.dev` without requiring a custom zone, but its enforcement must be verified before production deploy (§5.3).
 - **Ordered Production Rollout Runbook (I7, human-executed):**
   1. **(Ask First, per Amendment 1)** Rehearse `0002` on an isolated local D1 loaded with a production export, following §4.2. The owner check in §4.2 and every gate must pass before continuing.
   2. **(Ask First, per Amendment 2)** Stay on the Workers Free plan and pass the rate limiter check in §5.3 before continuing.
   3. Capture a D1 Time Travel bookmark on `misfinanzas-db` before touching production.
   4. Set production secrets via `wrangler secret put`: `JWT_SECRET` (>= 32 random chars), `OWNER_EMAIL`, `OWNER_CLAIM_TOKEN`, and `ALLOWED_ORIGINS` (if any web client is needed).
   5. Apply `0002` to `misfinanzas-db` (`npx wrangler d1 migrations apply misfinanzas-db --remote`) and immediately deploy `finance-api` **coordinated with `finance-app` P1.2** (the partial unique index `idx_periodos_legacy_mes_anio` protects the brief window between migration and deploy).
-  6. Owner registers with `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN` to claim all legacy periods; verify data in `GET /periodos` and `GET /resumen/:id`; then delete `OWNER_CLAIM_TOKEN` and `OWNER_EMAIL` secrets (`wrangler secret delete`).
+  6. Owner registers with `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN` to claim all legacy periods; verify data in `GET /periodos` and `GET /resumen/:id`; run the login check in §5.4; then delete `OWNER_CLAIM_TOKEN` and `OWNER_EMAIL` secrets (`wrangler secret delete`).
 - **Rollback path (I7):**
   - Code rollback via `git revert` + redeploy is safe **only while the owner is the sole registered user** (the old unauthenticated Worker remains compatible with nullable `usuario_id`).
   - **Once a second user has registered, NEVER roll back to the unauthenticated Worker** (it would expose all users' data and cross-leak `WHERE mes = ? AND anio = ?` periods); instead roll forward with a fix or take the Worker offline for maintenance.
@@ -311,7 +311,7 @@ echo "Rehearsal: OK"
 
 ## 5. Amendment 2 — Rollout on the Workers Free Plan (`2026-12-22`, Proposed)
 
-Replaces runbook step 2 in §3, which required Workers Paid, and adds a warning about export URLs to §4.2. The other steps, the rollback path, the migration, and the application code are unchanged.
+Replaces runbook step 2 in §3, which required Workers Paid, adds a login check to step 6, and adds a warning about export URLs to §4.2. The other steps, the rollback path, the migration, and the application code are unchanged.
 
 ### 5.1 Evidence (`2026-12-22`)
 
@@ -323,23 +323,32 @@ The owner will not pay for Workers Paid. With human approval, a temporary Worker
 | CPU time per register or login call | 14–42 ms (Free limit: 10 ms) |
 | Rate limiter at 20 per 60 s, 45 calls in a row | **0 blocked** |
 
-The test did not include Hono or the D1 queries that the real endpoints run.
+The test did not include Hono or the D1 queries that the real endpoints run. The check in §5.4 covers them after the deploy.
 
 ### 5.2 Decision and accepted risk
 
 - **Stay on Workers Free.** Cloudflare [documents](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) some flexibility for Workers that infrequently exceed the CPU limit, and terminates those that do so consistently. Every call that hashes a password exceeds it, so register and login could start failing with error 1102.
 - **Impact if that happens:** new logins fail. `/auth/refresh` does not hash passwords, so existing sessions should keep working. Registration hashes the password before writing to D1, so a failure while hashing leaves no partial user.
 - **Do not lower the PBKDF2 iterations** to fit the limit. That weakens stored passwords and needs its own Tier 3 spec.
-- **Fallback:** if register or login fails repeatedly with error 1102, stop and write a Tier 3 spec to migrate to Vercel Hobby with Turso. Deno Deploy is excluded because its [pricing page](https://deno.com/deploy/pricing) announces a shutdown in April 2027. Cloud Run is excluded because it requires a billing account, and paid accounts are charged for usage above the free tier.
+- **Fallback:** if the trigger in §5.4 is met, write a Tier 3 spec to migrate to Vercel Hobby with Turso. Deno Deploy is excluded because its [pricing page](https://deno.com/deploy/pricing) announces a shutdown in April 2027. Cloud Run is excluded because it requires a billing account, and paid accounts are charged for usage above the free tier.
 
 ### 5.3 Rate limiter check (replaces step 2)
 
 `/auth/register` is public as soon as step 5 deploys, so this check must pass before step 3. Cloudflare describes the limiter as approximate and updates its counts in the background, so the 45-call test may have been too short.
 
 1. **(Ask First)** Deploy a temporary Worker with no database and a secret request header. Give it a limiter with the production settings (20 per 60 s) and its own `namespace_id`. It only calls `limit()` with a fixed key and returns `200` or `429`.
-2. Send about 3 requests per second for 3 minutes from one location, and count the `429` responses per minute.
+2. Send about 3 requests per second for 3 minutes from one location, and count the `200` and `429` responses per minute.
 3. Delete the Worker and confirm that it no longer exists.
 
-- **Pass:** `429` responses appear in both the second and the third minute.
+- **Pass:** at most 40 requests get `200` in the second minute, and at most 40 in the third. That is twice the configured limit, to allow for approximate counting, out of about 180 requests per minute.
 - **Fail:** stop the rollout. Write a Tier 3 spec for another protection, such as a D1-backed limiter or closing registration after the owner registers.
 - **In both cases:** the owner uses a long, unique password.
+
+### 5.4 Login check after the deploy (part of step 6)
+
+1. Run `npx --no-install wrangler tail finance-api --status error` to see failed requests.
+2. In the app, the owner logs out and logs in 5 times, waiting at least 10 seconds between attempts.
+
+- **Pass:** all 5 logins succeed. If any fails with error 1102, do not delete the owner secrets or announce the rollout as complete until the cause is known.
+- **Fallback trigger, now or later:** 3 logins in a row fail with error 1102, at least 1 minute apart. This starts the migration spec in §5.2.
+- **Until the migration is ready:** stay logged in on devices that still have a session, and keep the data in D1, where it can still be exported. Do not roll back to the old Worker to recover access: it has no authentication, so it would expose the data again, and the P1.2 app needs the `/auth` endpoints.
