@@ -347,7 +347,7 @@ The test did not include Hono or the D1 queries that the real endpoints run. The
 ### 5.4 Register and login check after the deploy (part of step 6)
 
 1. In a second terminal, run `npx --no-install wrangler tail finance-api --status error`. Error 1102 appears there as an exceeded CPU limit.
-2. Register the owner (the registration in step 6) and verify the data. If it fails with error 1102, retry at least 1 minute later. A `409` on a retry means the account exists and the periods were claimed, because both are written in one atomic batch: continue with the login block.
+2. Register the owner (the registration in step 6) and verify the data in `GET /periodos` and `GET /resumen/:id`. If registration fails with error 1102, retry at least 1 minute later. A `409` on a retry means the account exists and the periods were claimed, because both are written in one atomic batch: log in, verify the data the same way, then continue with the login block. If registration fails for any other reason, or the data does not match, stop before the login block, keep the owner secrets, and find the cause.
 3. Run this block in `bash`. It logs in 5 times, 1 minute apart, without closing the session in the app. It does not print or save the password or the tokens.
 
 ```bash
