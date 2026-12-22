@@ -1,7 +1,7 @@
 # Spec: Multi-User Authentication, Data Isolation & CORS Hardening (`finance-api`)
 
 - **Change:** `api-auth-multiuser` (P1.1)
-- **Status:** Approved (human, `2026-12-11`); **Amendment 1: Approved** (human, `2026-12-22`, see §4)
+- **Status:** Approved (human, `2026-12-11`); **Amendment 1: Approved** (human, `2026-12-22`, see §4); **Amendment 2: Proposed** (`2026-12-22`, see §5 — do not continue the rollout until approved)
 - **Risk Tier:** Tier 3 (Critical — modifies `migrations/**`, `src/db/schema.sql`, `src/index.ts`, `src/middlewares/**`, `src/types/env.d.ts`, `wrangler.toml`, and adds `src/routes/auth.ts` / `src/services/auth.service.ts` / `src/middlewares/auth.middleware.ts`, matching multiple High-Risk Surfaces in `AGENTS.md`)
 - **Date:** `2026-12-11`
 - **ADR:** [docs/adr/0001-multiuser-auth-and-cors.md](../../docs/adr/0001-multiuser-auth-and-cors.md)
@@ -222,10 +222,10 @@ Protect all financial data in `finance-api` with first-party multi-user authenti
 ## 3. Risks, Mitigations & Production Rollout Runbook
 
 - **D1 migration `ON DELETE CASCADE` hazard (B1):** Solved by backup → rebuild → restore inside `0002` and proved falsifiably by S7 on a dedicated un-migrated `migrationTestDB` D1 binding.
-- **Workers CPU budget & brute-force protection (I6):** PBKDF2-SHA256 at `100_000` iterations requires Workers Paid plan CPU limits (Free plan's 10ms limit can fail with 1102). Native `[[ratelimits]]` (`AUTH_RATE_LIMITER`) protects `/auth/login`, `/auth/register`, and `/auth/refresh` on `*.workers.dev` without requiring a custom zone. Confirm Workers Paid plan before production deploy.
+- **Workers CPU budget & brute-force protection (I6):** PBKDF2-SHA256 at `100_000` iterations exceeds the Workers Free plan's 10ms CPU limit and can fail with error 1102. Running on Free is an accepted risk (Amendment 2, §5.2). Native `[[ratelimits]]` (`AUTH_RATE_LIMITER`) protects `/auth/login`, `/auth/register`, and `/auth/refresh` on `*.workers.dev` without requiring a custom zone, but its enforcement must be verified before production deploy (§5.3).
 - **Ordered Production Rollout Runbook (I7, human-executed):**
   1. **(Ask First, per Amendment 1)** Rehearse `0002` on an isolated local D1 loaded with a production export, following §4.2. The owner check in §4.2 and every gate must pass before continuing.
-  2. Confirm the Cloudflare account is on Workers Paid plan (for PBKDF2 100k CPU budget and `[[ratelimits]]`).
+  2. **(Ask First, per Amendment 2)** Stay on the Workers Free plan and pass the rate limiter check in §5.3 before continuing.
   3. Capture a D1 Time Travel bookmark on `misfinanzas-db` before touching production.
   4. Set production secrets via `wrangler secret put`: `JWT_SECRET` (>= 32 random chars), `OWNER_EMAIL`, `OWNER_CLAIM_TOKEN`, and `ALLOWED_ORIGINS` (if any web client is needed).
   5. Apply `0002` to `misfinanzas-db` (`npx wrangler d1 migrations apply misfinanzas-db --remote`) and immediately deploy `finance-api` **coordinated with `finance-app` P1.2** (the partial unique index `idx_periodos_legacy_mes_anio` protects the brief window between migration and deploy).
@@ -250,7 +250,7 @@ Changes only runbook step 1 in §3. Steps 2–6, the rollback path, the migratio
 
 **Prerequisite (owner check, blocking):** confirm in the app that the initial amount of the period created on `2026-05-26` is correct. It was created close to the switch from decimal to integer amounts, so it may be stored in pesos instead of cents. If it is wrong, stop and correct it before rehearsing.
 
-The export contains real financial data: keep it outside the repository and never commit or upload it. Run the block in `bash` from the repository root. The outer parentheses run it in a subshell, so the `EXIT` trap deletes all exported data as soon as it ends, on success or failure.
+The export contains real financial data: keep it outside the repository and never commit or upload it. `wrangler d1 export` also prints download URLs that stay valid for one hour and need no login: do not share or save the output. Run the block in `bash` from the repository root. The outer parentheses run it in a subshell, so the `EXIT` trap deletes all exported data as soon as it ends, on success or failure.
 
 ```bash
 (
@@ -308,3 +308,38 @@ echo "Rehearsal: OK"
 
 - `0003`: convert the remaining `REAL` money columns to `INTEGER`. Separate Tier 3 spec.
 - Decide whether to recreate the preview environment or remove `[env.preview]` and its documentation. Separate Tier 3 spec, because it touches `wrangler.toml`.
+
+## 5. Amendment 2 — Rollout on the Workers Free Plan (`2026-12-22`, Proposed)
+
+Replaces runbook step 2 in §3, which required Workers Paid, and adds a warning about export URLs to §4.2. The other steps, the rollback path, the migration, and the application code are unchanged.
+
+### 5.1 Evidence (`2026-12-22`)
+
+The owner will not pay for Workers Paid. With human approval, a temporary Worker with no database ran the password hashing and token signing code from `src/utils/crypto.ts` in the owner's account. It was deleted after the test.
+
+| Check | Result |
+| :--- | :--- |
+| Register and login, 35 calls (25 of them back to back) | 35 returned `200`; no error 1102 |
+| CPU time per register or login call | 14–42 ms (Free limit: 10 ms) |
+| Rate limiter at 20 per 60 s, 45 calls in a row | **0 blocked** |
+
+The test did not include Hono or the D1 queries that the real endpoints run.
+
+### 5.2 Decision and accepted risk
+
+- **Stay on Workers Free.** Cloudflare [documents](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) some flexibility for Workers that infrequently exceed the CPU limit, and terminates those that do so consistently. Every call that hashes a password exceeds it, so register and login could start failing with error 1102.
+- **Impact if that happens:** new logins fail. `/auth/refresh` does not hash passwords, so existing sessions should keep working. Registration hashes the password before writing to D1, so a failure while hashing leaves no partial user.
+- **Do not lower the PBKDF2 iterations** to fit the limit. That weakens stored passwords and needs its own Tier 3 spec.
+- **Fallback:** if register or login fails repeatedly with error 1102, stop and write a Tier 3 spec to migrate to Vercel Hobby with Turso. Deno Deploy is excluded because its [pricing page](https://deno.com/deploy/pricing) announces a shutdown in April 2027. Cloud Run is excluded because it requires a billing account, and paid accounts are charged for usage above the free tier.
+
+### 5.3 Rate limiter check (replaces step 2)
+
+`/auth/register` is public as soon as step 5 deploys, so this check must pass before step 3. Cloudflare describes the limiter as approximate and updates its counts in the background, so the 45-call test may have been too short.
+
+1. **(Ask First)** Deploy a temporary Worker with no database and a secret request header. Give it a limiter with the production settings (20 per 60 s) and its own `namespace_id`. It only calls `limit()` with a fixed key and returns `200` or `429`.
+2. Send about 3 requests per second for 3 minutes from one location, and count the `429` responses per minute.
+3. Delete the Worker and confirm that it no longer exists.
+
+- **Pass:** `429` responses appear in both the second and the third minute.
+- **Fail:** stop the rollout. Write a Tier 3 spec for another protection, such as a D1-backed limiter or closing registration after the owner registers.
+- **In both cases:** the owner uses a long, unique password.
