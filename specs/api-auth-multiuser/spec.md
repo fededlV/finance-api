@@ -1,7 +1,7 @@
 # Spec: Multi-User Authentication, Data Isolation & CORS Hardening (`finance-api`)
 
 - **Change:** `api-auth-multiuser` (P1.1)
-- **Status:** Approved (human, `2026-12-11`); **Amendment 1: Proposed** (`2026-12-17`, see §4 — do not run the rollout until approved)
+- **Status:** Approved (human, `2026-12-11`); **Amendment 1: Approved** (human, `2026-12-22`, see §4)
 - **Risk Tier:** Tier 3 (Critical — modifies `migrations/**`, `src/db/schema.sql`, `src/index.ts`, `src/middlewares/**`, `src/types/env.d.ts`, `wrangler.toml`, and adds `src/routes/auth.ts` / `src/services/auth.service.ts` / `src/middlewares/auth.middleware.ts`, matching multiple High-Risk Surfaces in `AGENTS.md`)
 - **Date:** `2026-12-11`
 - **ADR:** [docs/adr/0001-multiuser-auth-and-cors.md](../../docs/adr/0001-multiuser-auth-and-cors.md)
@@ -235,7 +235,7 @@ Protect all financial data in `finance-api` with first-party multi-user authenti
   - **Once a second user has registered, NEVER roll back to the unauthenticated Worker** (it would expose all users' data and cross-leak `WHERE mes = ? AND anio = ?` periods); instead roll forward with a fix or take the Worker offline for maintenance.
   - Rolling back the schema itself requires restoring the D1 Time Travel bookmark (which drops all writes made after the bookmark).
 
-## 4. Amendment 1 — Production Rollout Runbook (`2026-12-17`, Proposed)
+## 4. Amendment 1 — Production Rollout Runbook (proposed `2026-12-17`, approved by human `2026-12-22`)
 
 Changes only runbook step 1 in §3. Steps 2–6, the rollback path, the migration, and the application code are unchanged.
 
