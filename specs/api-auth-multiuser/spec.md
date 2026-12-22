@@ -229,9 +229,9 @@ Protect all financial data in `finance-api` with first-party multi-user authenti
   3. Capture a D1 Time Travel bookmark on `misfinanzas-db` before touching production.
   4. Set production secrets via `wrangler secret put`: `JWT_SECRET` (>= 32 random chars), `OWNER_EMAIL`, `OWNER_CLAIM_TOKEN`, and `ALLOWED_ORIGINS` (if any web client is needed).
   5. Apply `0002` to `misfinanzas-db` (`npx wrangler d1 migrations apply misfinanzas-db --remote`) and immediately deploy `finance-api` **coordinated with `finance-app` P1.2** (the partial unique index `idx_periodos_legacy_mes_anio` protects the brief window between migration and deploy).
-  6. Owner registers with `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN` to claim all legacy periods; verify data in `GET /periodos` and `GET /resumen/:id`; run the login check in §5.4; then delete `OWNER_CLAIM_TOKEN` and `OWNER_EMAIL` secrets (`wrangler secret delete`).
+  6. Follow §5.4, starting its error tail before registering: the owner registers with `OWNER_EMAIL` + `OWNER_CLAIM_TOKEN` to claim all legacy periods; verify data in `GET /periodos` and `GET /resumen/:id`; run the login block; then delete `OWNER_CLAIM_TOKEN` and `OWNER_EMAIL` secrets (`wrangler secret delete`).
 - **Rollback path (I7):**
-  - Code rollback via `git revert` + redeploy is safe **only while the owner is the sole registered user** (the old unauthenticated Worker remains compatible with nullable `usuario_id`).
+  - Code rollback via `git revert` + redeploy is safe **only while the owner is the sole registered user** (the old unauthenticated Worker remains compatible with nullable `usuario_id`). Do not use it for error 1102 (§5.4).
   - **Once a second user has registered, NEVER roll back to the unauthenticated Worker** (it would expose all users' data and cross-leak `WHERE mes = ? AND anio = ?` periods); instead roll forward with a fix or take the Worker offline for maintenance.
   - Rolling back the schema itself requires restoring the D1 Time Travel bookmark (which drops all writes made after the bookmark).
 
@@ -347,7 +347,7 @@ The test did not include Hono or the D1 queries that the real endpoints run. The
 ### 5.4 Register and login check after the deploy (part of step 6)
 
 1. In a second terminal, run `npx --no-install wrangler tail finance-api --status error`. Error 1102 appears there as an exceeded CPU limit.
-2. Register the owner. If it fails with error 1102, retry at least 1 minute later.
+2. Register the owner (the registration in step 6) and verify the data. If it fails with error 1102, retry at least 1 minute later. A `409` on a retry means the account exists and the periods were claimed, because both are written in one atomic batch: continue with the login block.
 3. Run this block in `bash`. It logs in 5 times, 1 minute apart, without closing the session in the app. It does not print or save the password or the tokens.
 
 ```bash
@@ -359,12 +359,12 @@ read -rsp "Password: " password; echo
 for i in 1 2 3 4 5; do
   [ "$i" = 1 ] || sleep 60
   EMAIL="$email" PASSWORD="$password" jq -n '{email: env.EMAIL, password: env.PASSWORD}' |
-    curl -sS -o /dev/null -w "login $i: %{http_code}\n" --json @- "$api/auth/login" || true
+    curl -sS --max-time 30 -o /dev/null -w "login $i: %{http_code}\n" --json @- "$api/auth/login" || true
 done
 )
 ```
 
 - **Pass:** all 5 logins return `200`.
-- **Any other result:** keep the owner secrets, find the cause, and repeat the whole block until it passes.
-- **Fallback trigger, now or later:** 3 register or login attempts in a row fail with error 1102, at least 1 minute apart. This starts the migration spec in §5.2.
+- **Any other result:** keep the owner secrets, find the cause, and repeat the whole block. Stop after 3 runs without a pass, or earlier if the fallback trigger is met.
+- **Fallback trigger, now or later:** 3 register or login attempts in a row fail with error 1102, at least 1 minute apart, or 3 runs of the block end without a pass and each has a login that failed with error 1102. This ends the repeats and starts the migration spec in §5.2. If the owner is already registered, delete the owner secrets as in step 6; otherwise keep them.
 - **Until the migration is ready:** keep existing app sessions open. The data stays in D1, claimed or not, and can still be exported. For error 1102, do not use the code rollback in §3: the old Worker has no authentication, so it would expose the data again, and the P1.2 app needs the `/auth` endpoints.
