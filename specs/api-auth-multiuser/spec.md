@@ -366,5 +366,7 @@ done
 
 - **Pass:** all 5 logins return `200`.
 - **Any other result:** keep the owner secrets, find the cause, and repeat the whole block. Stop after 3 runs without a pass, or earlier if the fallback trigger is met.
-- **Fallback trigger, now or later:** 3 register or login attempts in a row fail with error 1102, at least 1 minute apart, or 3 runs of the block end without a pass and each has a login that failed with error 1102. This ends the repeats and starts the migration spec in §5.2. If the owner is already registered, delete the owner secrets as in step 6; otherwise keep them.
+- **Fallback trigger, now or later:** 3 register or login attempts in a row fail with error 1102, at least 1 minute apart, or 3 runs of the block end without a pass and each has a login that failed with error 1102. This ends the repeats and starts the migration spec in §5.2.
+- **3 runs without a pass and no fallback trigger:** stop the rollout and fix forward, or take the Worker offline until a fix is ready. Then run this check again.
+- **Owner secrets when the check stops without a pass:** if the owner is already registered, delete them as in step 6; otherwise keep them for the next registration attempt.
 - **Until the migration is ready:** keep existing app sessions open. The data stays in D1, claimed or not, and can still be exported. For error 1102, do not use the code rollback in §3: the old Worker has no authentication, so it would expose the data again, and the P1.2 app needs the `/auth` endpoints.
