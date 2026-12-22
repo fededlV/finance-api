@@ -1,7 +1,7 @@
 # Spec: Multi-User Authentication, Data Isolation & CORS Hardening (`finance-api`)
 
 - **Change:** `api-auth-multiuser` (P1.1)
-- **Status:** Approved (human, `2026-12-11`); **Amendment 1: Approved** (human, `2026-12-22`, see §4); **Amendment 2: Proposed** (`2026-12-22`, see §5 — do not continue the rollout until approved)
+- **Status:** Approved (human, `2026-12-11`); **Amendment 1: Approved** (human, `2026-12-22`, see §4); **Amendment 2: Approved** (human, `2026-12-22`, see §5)
 - **Risk Tier:** Tier 3 (Critical — modifies `migrations/**`, `src/db/schema.sql`, `src/index.ts`, `src/middlewares/**`, `src/types/env.d.ts`, `wrangler.toml`, and adds `src/routes/auth.ts` / `src/services/auth.service.ts` / `src/middlewares/auth.middleware.ts`, matching multiple High-Risk Surfaces in `AGENTS.md`)
 - **Date:** `2026-12-11`
 - **ADR:** [docs/adr/0001-multiuser-auth-and-cors.md](../../docs/adr/0001-multiuser-auth-and-cors.md)
@@ -309,7 +309,7 @@ echo "Rehearsal: OK"
 - `0003`: convert the remaining `REAL` money columns to `INTEGER`. Separate Tier 3 spec.
 - Decide whether to recreate the preview environment or remove `[env.preview]` and its documentation. Separate Tier 3 spec, because it touches `wrangler.toml`.
 
-## 5. Amendment 2 — Rollout on the Workers Free Plan (`2026-12-22`, Proposed)
+## 5. Amendment 2 — Rollout on the Workers Free Plan (proposed and approved by human `2026-12-22`)
 
 Replaces runbook step 2 in §3, which required Workers Paid, adds a login check to step 6, and adds a warning about export URLs to §4.2. For error 1102 only, §5.4 replaces the code rollback in §3. The other steps, the migration, and the application code are unchanged.
 

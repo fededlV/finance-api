@@ -4,7 +4,7 @@
 - **Risk Tier:** Tier 3 (Critical)
 - **Author Vendor:** Antigravity / Gemini
 - **Reviewer:** Claude Code (`architect/spec-challenge` + `reviewer/adversarial-diff-review`)
-- **Rollout:** Not started. Runbook Amendment 1 (`spec.md` §4) proposed on `2026-12-17` and approved by human on `2026-12-22`. Step 1 passed on `2026-12-22`: the owner confirmed the initial amount, and the local rehearsal of `0002` printed `Rehearsal: OK`. Amendment 2 (`spec.md` §5, Workers Free plan) proposed on `2026-12-22` and awaiting human approval. Next, once approved: rate limiter check (§5.3). The `finance-api-preview` Worker was deleted on `2026-12-17` with human approval.
+- **Rollout:** Not started. Runbook Amendment 1 (`spec.md` §4) proposed on `2026-12-17` and approved by human on `2026-12-22`. Step 1 passed on `2026-12-22`: the owner confirmed the initial amount, and the local rehearsal of `0002` printed `Rehearsal: OK`. Amendment 2 (`spec.md` §5, Workers Free plan) proposed and approved by human on `2026-12-22`. Next: rate limiter check (§5.3, Ask First). The `finance-api-preview` Worker was deleted on `2026-12-17` with human approval.
 
 ## Context & Decisions
 - **P1 Phasing:** P1.1 (`finance-api` multi-user auth + CORS) → P1.2 (`finance-app` auth client + `expo-secure-store` + untrack `.env.*`) → P1.3 (`finance-app` biometric lock + privacy mode).
