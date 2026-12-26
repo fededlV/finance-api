@@ -4,7 +4,7 @@
 - **Risk Tier:** Tier 3 (Critical)
 - **Author Vendor:** Antigravity / Gemini
 - **Reviewer:** Claude Code (`architect/spec-challenge` + `reviewer/adversarial-diff-review`)
-- **Rollout:** Not started. Runbook Amendment 1 (`spec.md` §4) proposed on `2026-12-17` and approved by human on `2026-12-22`. Step 1 passed on `2026-12-22`: the owner confirmed the initial amount, and the local rehearsal of `0002` printed `Rehearsal: OK`. Amendment 2 (`spec.md` §5, Workers Free plan) proposed and approved by human on `2026-12-22`. Step 2 passed on `2026-12-22`: the rate limiter check (§5.3) sent 540 requests in 3 minutes from one location and got 36 `200`, 143 `429` and one `404` in minute 1 (not scored), 21 `200` and 159 `429` in minute 2, and 20 `200` and 160 `429` in minute 3. The temporary Worker was deleted and its removal confirmed. The human also approved a clarification of §5.4 item 2 on `2026-12-22`. Next: step 3, D1 Time Travel bookmark (Ask First). The `finance-api-preview` Worker was deleted on `2026-12-17` with human approval.
+- **Rollout:** Complete on `2026-12-26` (steps 3–6 in [Production Rollout Record](#production-rollout-record-2026-12-26)). Runbook Amendment 1 (`spec.md` §4) proposed on `2026-12-17` and approved by human on `2026-12-22`. Step 1 passed on `2026-12-22`: the owner confirmed the initial amount, and the local rehearsal of `0002` printed `Rehearsal: OK`. Amendment 2 (`spec.md` §5, Workers Free plan) proposed and approved by human on `2026-12-22`. Step 2 passed on `2026-12-22`: the rate limiter check (§5.3) sent 540 requests in 3 minutes from one location and got 36 `200`, 143 `429` and one `404` in minute 1 (not scored), 21 `200` and 159 `429` in minute 2, and 20 `200` and 160 `429` in minute 3. The temporary Worker was deleted and its removal confirmed. The human also approved a clarification of §5.4 item 2 on `2026-12-22`. The `finance-api-preview` Worker was deleted on `2026-12-17` with human approval.
 
 ## Context & Decisions
 - **P1 Phasing:** P1.1 (`finance-api` multi-user auth + CORS) → P1.2 (`finance-app` auth client + `expo-secure-store` + untrack `.env.*`) → P1.3 (`finance-app` biometric lock + privacy mode).
@@ -56,6 +56,24 @@
     - `7cd2290` T4 CORS allowlist + security headers: `+161 / -11`
     - `44bf226` T5 docs sync: `+31 / -10`
   - Pre-existing `[env.local]` `database_id` equals production in `wrangler.toml` (already tracked as separate Tier 3 follow-up from P0.6 `safe-seed-scripts`).
+
+## Production Rollout Record (`2026-12-26`)
+
+Times are UTC. The human approved each production change before it ran.
+
+| Step | Result |
+| :--- | :--- |
+| 3. Bookmark | Captured at `21:58` and again at `22:51:40`, right before the migration: `000000ed-00000000-0000514d-c5b810b1cb7ee7f57a7170002b7da992`. |
+| 4. Secrets | The owner set `JWT_SECRET`, `OWNER_CLAIM_TOKEN`, and `OWNER_EMAIL`. `ALLOWED_ORIGINS` was not set, so browser origins are denied. |
+| 5. Migration | `0002` applied. Row counts and amount totals matched before and after, `PRAGMA foreign_key_check` returned no rows, and no period was claimed yet. |
+| 5. Deploy | `finance-api` deployed from `main` (`46ce15a`), version `2b801f64-c1f5-4299-882b-d2d3b2f5bc21`. `/health` returned `200`; `/periodos`, `/gastos`, `/resumen/1`, `/categorias`, and `/exportar` returned `401` without a token. |
+| 6. Registration | The owner registered in the app and confirmed that the periods appear. The database had 1 user, who owned all 8 periods, with 206 `gastos`, 20 `ingresos`, and 1 `ahorros`. The owner did not separately report the `GET /resumen/:id` check. |
+| 6. Login check (§5.4) | Pass: the owner reported `200` for all 5 logins. |
+| 6. Cleanup | `OWNER_CLAIM_TOKEN` and `OWNER_EMAIL` deleted. Only `JWT_SECRET` remains. `/health` returned `200` and `/periodos` returned `401` afterwards. |
+
+- **Restoring the bookmark** drops every later write, including the owner account.
+- **Still in force:** the fallback trigger in §5.4 and the code rollback limits in §3.
+- **Open follow-ups:** §4.3 (`REAL` money columns and the preview environment).
 
 ## Delegation Sessions
 
