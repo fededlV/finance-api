@@ -10,18 +10,18 @@ Track non-trivial build, CI/CD pipeline, infrastructure, runtime, or environment
 
 | ID | Date | Area | Symptom | Root Cause | Resolution | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `ERR-001` | `YYYY-MM-DD` | `ci\|infra\|app` | `<short observable symptom>` | `<root cause>` | `<fix summary>` | `Resolved` |
+| `ERR-001` | `2026-12-26` | `ci` | `SAST (CodeQL)` fails on Dependabot PRs #12 and #13 | `init` and `analyze` pinned to different CodeQL versions | Pin both to `v4.39.7` and group their updates | `Resolved` |
 
 ---
 
 ## Entries
 
-### `ERR-001` — `<Short Descriptive Title>`
+### `ERR-001` — CodeQL `init` and `analyze` Version Mismatch
 
-- **Date:** `YYYY-MM-DD`
-- **Area:** `<build | ci-pipeline | docker | infra | runtime | auth | database>`
-- **Context / Symptom:** `<What command, stage, or user flow failed and what error was observed>`
-- **Root Cause:** `<Why it actually happened>`
-- **Resolution:** `<Exact change or configuration fix that resolved it>`
-- **Prevention / Follow-up:** `<Test, lint check, doc update, or guardrail added so it does not recur>`
-- **Verification:** `<Command or check confirming the fix works>`
+- **Date:** `2026-12-26`
+- **Area:** `ci-pipeline`
+- **Context / Symptom:** `SAST (CodeQL)` failed on Dependabot PRs #12 and #13 with `Loaded a configuration file for version '4.39.6', but running version '4.39.7'`.
+- **Root Cause:** `github/codeql-action/init` and `github/codeql-action/analyze` must run the same version. Dependabot treats them as separate dependencies and opened one PR for each, so neither PR could pass alone.
+- **Resolution:** Pinned both actions in `.github/workflows/security.yml` to the `v4.39.7` commit in one change.
+- **Prevention / Follow-up:** Added a `codeql-action` group to `.github/dependabot.yml`, so version updates for `github/codeql-action/*` arrive in one PR. The next CodeQL update is the first real test of the grouping.
+- **Verification:** `grep -rn 'github/codeql-action' .github/workflows/` shows the same commit on both lines.
