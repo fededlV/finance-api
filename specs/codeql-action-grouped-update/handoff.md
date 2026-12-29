@@ -1,6 +1,6 @@
 # Handoff: `codeql-action-grouped-update` (`finance-api`)
 
-- **Current Phase:** T1 — build. The human approved the revised spec on `2026-12-29`; the `2026-12-26` approval covered the version before the challenge.
+- **Current Phase:** T2 — cross-vendor diff review. T1 is done. The human approved the revised spec on `2026-12-29`; the `2026-12-26` approval covered the version before the challenge.
 - **Author Agent:** claude
 - **Spec-Challenge verdict:** `NOT_READY` (4 Blocking, 2 Important). Accepted findings were folded into the spec and tasks on `2026-12-26`; T1 waited for human re-approval, given on `2026-12-29`.
 - **Second round:** `READY` (0 Blocking, 0 Important, 3 Minor), in the same Gemini session as the first round. The Minor findings were folded in afterwards; Gemini has not reviewed those edits.
@@ -17,6 +17,10 @@
   - S4: `false` on #12 and #13 (`SAST (CodeQL)` is `FAILURE`, `CodeQL` is `NEUTRAL`), `true` on #14. The installed `gh` has no `--json` flag for `gh pr checks`, so S4 uses `gh pr view`.
   - S6 on the current template: `2` and `9`, so it detects the unfilled placeholders.
   - S5 and S7 have not been run.
+- **T1 verification, run by the parent (`2026-12-29`):**
+  - S1: `1`, `1`, `2`. S2: `2 2 .github/workflows/security.yml`. S3: exit `0`. S6: `2`, `0`.
+  - S5: `make fmt`, `make lint`, `make test`, `make scan`, and `WRANGLER_SEND_METRICS=false make build` exit `0`.
+  - S4 needs the replacement PR and S7 needs its merge, so neither has been run.
 
 ## Delegation Sessions
 
